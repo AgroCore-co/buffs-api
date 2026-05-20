@@ -54,6 +54,12 @@ export class SyncController {
     return this.syncService.getGrupos(propriedadeId, user, updatedAt);
   }
 
+  @Get('lotes')
+  @ApiOperation({ summary: 'Sincroniza lotes/piquetes por propriedade (offline-first)' })
+  getLotes(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getLotes(propriedadeId, user, updatedAt);
+  }
+
   @Get('alertas')
   @ApiOperation({ summary: 'Sincroniza alertas por propriedade (offline-first)' })
   getAlertas(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {

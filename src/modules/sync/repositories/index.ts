@@ -4,6 +4,7 @@ export * from './sync-bufalos.repository';
 export * from './sync-ciclos-lactacao.repository';
 export * from './sync-eventos-sanitarios.repository';
 export * from './sync-grupos.repository';
+export * from './sync-lotes.repository';
 export * from './sync-material-genetico.repository';
 export * from './sync-medicacoes.repository';
 export * from './sync-ordenha.repository';
