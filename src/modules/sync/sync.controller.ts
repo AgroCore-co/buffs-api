@@ -72,6 +72,12 @@ export class SyncController {
     return this.syncService.getMedicacoes(propriedadeId, user, updatedAt);
   }
 
+  @Get('material-genetico')
+  @ApiOperation({ summary: 'Sincroniza material genetico por propriedade (offline-first)' })
+  getMaterialGenetico(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getMaterialGenetico(propriedadeId, user, updatedAt);
+  }
+
   @Get(':id_propriedade/bufalos')
   @ApiOperation({ summary: 'Sincroniza bufalos por propriedade' })
   syncBufalos(@Param('id_propriedade', ParseUUIDPipe) id_propriedade: string, @User() user: any, @Query() query: SyncPaginationDto) {
