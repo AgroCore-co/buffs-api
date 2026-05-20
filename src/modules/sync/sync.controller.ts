@@ -36,6 +36,12 @@ export class SyncController {
     return this.syncService.getReproducao(propriedadeId, user, updatedAt);
   }
 
+  @Get('ordenha')
+  @ApiOperation({ summary: 'Sincroniza ordenhas por propriedade (offline-first)' })
+  getOrdenha(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getOrdenha(propriedadeId, user, updatedAt);
+  }
+
   @Get('zootecnico/pesagens')
   @ApiOperation({ summary: 'Sincroniza pesagens zootecnicas por propriedade (offline-first)' })
   getPesagens(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {

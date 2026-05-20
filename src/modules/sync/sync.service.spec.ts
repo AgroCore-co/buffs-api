@@ -9,6 +9,7 @@ import {
   SyncEventosSanitariosRepository,
   SyncGruposRepository,
   SyncMedicacoesRepository,
+  SyncOrdenhaRepository,
   SyncPesagensRepository,
   SyncRacasRepository,
   SyncRepository,
@@ -26,6 +27,7 @@ describe('SyncService', () => {
   let syncCiclosLactacaoRepository: jest.Mocked<SyncCiclosLactacaoRepository>;
   let syncEventosSanitariosRepository: jest.Mocked<SyncEventosSanitariosRepository>;
   let syncReproducaoRepository: jest.Mocked<SyncReproducaoRepository>;
+  let syncOrdenhaRepository: jest.Mocked<SyncOrdenhaRepository>;
   let syncPesagensRepository: jest.Mocked<SyncPesagensRepository>;
   let syncGruposRepository: jest.Mocked<SyncGruposRepository>;
   let syncAlertasRepository: jest.Mocked<SyncAlertasRepository>;
@@ -77,6 +79,10 @@ describe('SyncService', () => {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncReproducaoRepository>;
 
+    syncOrdenhaRepository = {
+      findByPropriedade: jest.fn(),
+    } as unknown as jest.Mocked<SyncOrdenhaRepository>;
+
     syncPesagensRepository = {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncPesagensRepository>;
@@ -105,6 +111,7 @@ describe('SyncService', () => {
       syncCiclosLactacaoRepository,
       syncEventosSanitariosRepository,
       syncReproducaoRepository,
+      syncOrdenhaRepository,
       syncPesagensRepository,
       syncGruposRepository,
       syncAlertasRepository,

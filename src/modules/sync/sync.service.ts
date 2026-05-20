@@ -9,6 +9,7 @@ import {
   SyncEventosSanitariosRepository,
   SyncGruposRepository,
   SyncMedicacoesRepository,
+  SyncOrdenhaRepository,
   SyncPesagensRepository,
   SyncRacasRepository,
   SyncRepository,
@@ -36,6 +37,7 @@ export class SyncService {
     private readonly syncCiclosLactacaoRepository: SyncCiclosLactacaoRepository,
     private readonly syncEventosSanitariosRepository: SyncEventosSanitariosRepository,
     private readonly syncReproducaoRepository: SyncReproducaoRepository,
+    private readonly syncOrdenhaRepository: SyncOrdenhaRepository,
     private readonly syncPesagensRepository: SyncPesagensRepository,
     private readonly syncGruposRepository: SyncGruposRepository,
     private readonly syncAlertasRepository: SyncAlertasRepository,
@@ -61,6 +63,11 @@ export class SyncService {
   async getReproducao(idPropriedade: string, user: SyncUser, updatedAt?: string) {
     await this.validatePropertyAccess(idPropriedade, user);
     return this.syncReproducaoRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
+  }
+
+  async getOrdenha(idPropriedade: string, user: SyncUser, updatedAt?: string) {
+    await this.validatePropertyAccess(idPropriedade, user);
+    return this.syncOrdenhaRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
   }
 
   async getPesagens(idPropriedade: string, user: SyncUser, updatedAt?: string) {

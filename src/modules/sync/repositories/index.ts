@@ -5,6 +5,7 @@ export * from './sync-ciclos-lactacao.repository';
 export * from './sync-eventos-sanitarios.repository';
 export * from './sync-grupos.repository';
 export * from './sync-medicacoes.repository';
+export * from './sync-ordenha.repository';
 export * from './sync-pesagens.repository';
 export * from './sync-racas.repository';
 export * from './sync-reproducao.repository';
