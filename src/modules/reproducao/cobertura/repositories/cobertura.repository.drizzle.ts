@@ -25,6 +25,7 @@ export class CoberturaRepositoryDrizzle {
 
       // Mapeia snake_case (DTO) → camelCase (schema)
       const mappedData = {
+        ...(data.id ? { idReproducao: data.id } : {}),
         idOvulo: data.idDoadora,
         idSemen: data.idSemen,
         idBufala: data.idBufala,

@@ -18,6 +18,11 @@ const tiposInseminacao = ['IA', 'IATF', 'TE', 'Monta Natural'];
 const statusValidos = ['Em andamento', 'Confirmada', 'Falha', 'Concluída'];
 
 export class CreateCoberturaDto {
+  @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  id?: string;
+
   @ApiProperty({ description: 'ID da propriedade onde a cobertura foi realizada (UUID)', example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
   @IsUUID()
   @IsNotEmpty()
