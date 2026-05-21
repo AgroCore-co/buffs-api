@@ -381,6 +381,7 @@ export class BufaloService implements ISoftDelete {
     const userId = await this.authHelper.getUserId(user);
 
     const dadosCriacao = {
+      id: createDto.id,
       nome: createDto.nome,
       brinco: createDto.brinco,
       microchip: createDto.microchip,
