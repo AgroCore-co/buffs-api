@@ -14,6 +14,7 @@ export class DadosZootecnicosRepositoryDrizzle {
       const [result] = await this.databaseService.db
         .insert(dadoszootecnicos)
         .values({
+          ...(dto.id ? { idZootec: dto.id } : {}),
           idBufalo: idBufalo,
           idUsuario: idUsuario,
           peso: dto.peso ? String(dto.peso) : null,
