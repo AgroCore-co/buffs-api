@@ -9,6 +9,7 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
   let token: string;
 
   let idPropriedade: string;
+  let idEndereco: string;
 
   const now = Date.now();
 
@@ -42,7 +43,7 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
     return `${digits.slice(0, 2)}.${digits.slice(2, 5)}.${digits.slice(5, 8)}/${digits.slice(8, 12)}-${digits.slice(12, 14)}`;
   }
 
-  async function createEnderecoAndPropriedade(): Promise<string> {
+  async function createEnderecoAndPropriedade(): Promise<{ propriedadeId: string; enderecoId: string }> {
     const enderecoResponse = await request(app.getHttpServer())
       .post('/enderecos')
       .set(authHeaders())
@@ -74,7 +75,10 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
       throw new Error(`Falha ao criar propriedade: status=${propriedadeResponse.status} body=${JSON.stringify(propriedadeResponse.body)}`);
     }
 
-    return getId(propriedadeResponse.body, ['idPropriedade', 'id_propriedade', 'id']);
+    return {
+      propriedadeId: getId(propriedadeResponse.body, ['idPropriedade', 'id_propriedade', 'id']),
+      enderecoId,
+    };
   }
 
   beforeAll(async () => {
@@ -93,7 +97,9 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
 
     token = user.token;
 
-    idPropriedade = await createEnderecoAndPropriedade();
+    const created = await createEnderecoAndPropriedade();
+    idPropriedade = created.propriedadeId;
+    idEndereco = created.enderecoId;
   });
 
   afterAll(async () => {
@@ -108,6 +114,7 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
     };
 
     await safeDelete(`/propriedades/${idPropriedade}`);
+    await safeDelete(`/enderecos/${idEndereco}`);
 
     if (app) {
       await app.close();

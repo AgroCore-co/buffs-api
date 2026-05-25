@@ -1,13 +1,15 @@
 import { INestApplication } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
-import * as request from 'supertest';
+import { afterAll, beforeAll, describe, it } from '@jest/globals';
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+import request = require('supertest');
 import { AppModule } from '../src/app.module';
 
-type AuthUser = {
+interface AuthUser {
   email: string;
   password: string;
   token: string;
-};
+}
 
 describe('IA E2E - Acesso negado entre propriedades', () => {
   let app: INestApplication;
@@ -22,6 +24,7 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
   let machoAId: string;
 
   const createdBufalos: string[] = [];
+  const createdEnderecos: { id: string; token: string }[] = [];
 
   const authHeaders = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -71,7 +74,7 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
     };
   };
 
-  const createPropriedade = async (token: string, label: string): Promise<string> => {
+  const createPropriedade = async (token: string, label: string): Promise<{ propriedadeId: string; enderecoId: string }> => {
     const enderecoRes = await request(app.getHttpServer())
       .post('/enderecos')
       .set(authHeaders(token))
@@ -87,6 +90,7 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
       .expect(201);
 
     const enderecoId = getId(enderecoRes.body, ['idEndereco', 'id_endereco', 'id']);
+    createdEnderecos.push({ id: enderecoId, token });
 
     const propRes = await request(app.getHttpServer())
       .post('/propriedades')
@@ -103,7 +107,10 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
       throw new Error(`Falha ao criar propriedade (${label}): status=${propRes.status} body=${JSON.stringify(propRes.body)}`);
     }
 
-    return getId(propRes.body, ['idPropriedade', 'id_propriedade', 'id']);
+    return {
+      propriedadeId: getId(propRes.body, ['idPropriedade', 'id_propriedade', 'id']),
+      enderecoId,
+    };
   };
 
   const createRaca = async (token: string): Promise<string> => {
@@ -156,8 +163,11 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
     ownerA = await createAuthenticatedUser('owner-a');
     ownerB = await createAuthenticatedUser('owner-b');
 
-    propriedadeAId = await createPropriedade(ownerA.token, 'A');
-    propriedadeBId = await createPropriedade(ownerB.token, 'B');
+    const propriedadeA = await createPropriedade(ownerA.token, 'A');
+    const propriedadeB = await createPropriedade(ownerB.token, 'B');
+
+    propriedadeAId = propriedadeA.propriedadeId;
+    propriedadeBId = propriedadeB.propriedadeId;
 
     racaId = await createRaca(ownerA.token);
 
@@ -191,6 +201,10 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
 
     await safeDelete(`/propriedades/${propriedadeAId}`, ownerA.token);
     await safeDelete(`/propriedades/${propriedadeBId}`, ownerB.token);
+
+    for (const endereco of createdEnderecos) {
+      await safeDelete(`/enderecos/${endereco.id}`, endereco.token);
+    }
 
     if (app) {
       await app.close();

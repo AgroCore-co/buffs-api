@@ -26,11 +26,13 @@ export class TestSetup {
     propriedades: string[];
     racas: string[];
     grupos: string[];
+    enderecos: string[];
   } = {
     bufalos: [],
     propriedades: [],
     racas: [],
     grupos: [],
+    enderecos: [],
   };
 
   /**
@@ -102,6 +104,7 @@ export class TestSetup {
       }
 
       const idEndereco = enderecoResponse.body.idEndereco || enderecoResponse.body.id_endereco || enderecoResponse.body.id;
+      this.createdResources.enderecos.push(idEndereco);
 
       // Cria a propriedade
       const propriedadeData = {
@@ -223,12 +226,22 @@ export class TestSetup {
       }
     }
 
+    // Limpa endereços
+    for (const enderecoId of this.createdResources.enderecos) {
+      try {
+        await request(app.getHttpServer()).delete(`/enderecos/${enderecoId}`).set('Authorization', `Bearer ${token}`);
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+    }
+
     // Reseta arrays
     this.createdResources = {
       bufalos: [],
       propriedades: [],
       racas: [],
       grupos: [],
+      enderecos: [],
     };
   }
 
