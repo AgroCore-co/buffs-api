@@ -46,7 +46,7 @@ export class MotivoScore {
     description: 'Descrição do critério avaliado',
     example: 'Janela ideal pós-parto para cobertura',
   })
-  descricao: string;
+  descricao!: string;
 }
 
 /**
@@ -88,36 +88,36 @@ export class RecomendacaoFemeaDto {
     format: 'uuid',
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
-  idBufalo: string;
+  idBufalo!: string;
 
   @ApiProperty({
     description: 'Nome cadastrado da búfala',
     example: 'Aurora',
   })
-  nome: string;
+  nome!: string;
 
   @ApiProperty({
     description: 'Código do brinco de identificação',
     example: 'IZ-004',
   })
-  brinco: string;
+  brinco!: string;
 
   @ApiProperty({
     description: 'Idade em meses',
     example: 52,
   })
-  idadeMeses: number;
+  idadeMeses!: number;
 
   @ApiProperty({
     description: 'Nome da raça',
     example: 'Jafarabadi',
   })
-  raca: string;
+  raca!: string;
 
   @ApiProperty({
     description: 'Dados reprodutivos baseados no IAR',
   })
-  dados_reprodutivos: DadosReprodutivosFemea;
+  dados_reprodutivos!: DadosReprodutivosFemea;
 
   @ApiProperty({
     description: 'IAR Score - Índice de Aptidão Reprodutiva (0-100)',
@@ -125,13 +125,13 @@ export class RecomendacaoFemeaDto {
     maximum: 100,
     example: 98.5,
   })
-  score: number;
+  score!: number;
 
   @ApiProperty({
     description: 'Lista de motivos que justificam o score',
     type: [MotivoScore],
   })
-  motivos: MotivoScore[];
+  motivos!: MotivoScore[];
 }
 
 /**
@@ -176,43 +176,43 @@ export class RecomendacaoMachoDto {
     format: 'uuid',
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
-  idBufalo: string;
+  idBufalo!: string;
 
   @ApiProperty({
     description: 'Nome cadastrado do búfalo',
     example: 'Titan',
   })
-  nome: string;
+  nome!: string;
 
   @ApiProperty({
     description: 'Código do brinco de identificação',
     example: 'TR-001',
   })
-  brinco: string;
+  brinco!: string;
 
   @ApiProperty({
     description: 'Idade em meses',
     example: 60,
   })
-  idadeMeses: number;
+  idadeMeses!: number;
 
   @ApiProperty({
     description: 'Nome da raça',
     example: 'Murrah',
   })
-  raca: string;
+  raca!: string;
 
   @ApiProperty({
     description: 'Categoria ABCB (qualidade genética)',
     example: 'PO',
     nullable: true,
   })
-  categoria_abcb: string | null;
+  categoria_abcb!: string | null;
 
   @ApiProperty({
     description: 'Dados reprodutivos baseados no IVR',
   })
-  dados_reprodutivos: DadosReprodutivosMacho;
+  dados_reprodutivos!: DadosReprodutivosMacho;
 
   @ApiProperty({
     description: 'IVR Score - Índice de Valor Reprodutivo (0-100)',
@@ -220,11 +220,11 @@ export class RecomendacaoMachoDto {
     maximum: 100,
     example: 79.7,
   })
-  score: number;
+  score!: number;
 
   @ApiProperty({
     description: 'Lista de motivos que justificam o score',
     type: [MotivoScore],
   })
-  motivos: MotivoScore[];
+  motivos!: MotivoScore[];
 }

@@ -58,6 +58,7 @@ export class CoberturaService implements ISoftDelete {
 
   async create(dto: CreateCoberturaDto, user: any) {
     await this.validarOwnership(user, dto.idPropriedade);
+    let idDoadoraDerivada: string | undefined;
 
     // ============================================================
     // 1. VALIDAR CONSISTÊNCIA DOS CAMPOS POR TIPO DE INSEMINAÇÃO
@@ -69,9 +70,6 @@ export class CoberturaService implements ISoftDelete {
       if (dto.idSemen) {
         throw new BadRequestException('Monta Natural não deve ter idSemen');
       }
-      if (dto.idDoadora) {
-        throw new BadRequestException('Monta Natural não deve ter idDoadora');
-      }
     }
 
     if (dto.tipoInseminacao === 'IA' || dto.tipoInseminacao === 'IATF') {
@@ -79,17 +77,14 @@ export class CoberturaService implements ISoftDelete {
         const tipoNome = dto.tipoInseminacao === 'IA' ? 'IA (Inseminação Artificial)' : 'IATF (Inseminação Artificial em Tempo Fixo)';
         throw new BadRequestException(`${tipoNome} requer idSemen (material genético)`);
       }
-      if (dto.idDoadora) {
-        throw new BadRequestException('IA e IATF não devem ter idDoadora (apenas TE usa doadora)');
+      if (dto.idBufalo) {
+        throw new BadRequestException('IA e IATF não devem ter idBufalo (touro já implícito no material genético)');
       }
     }
 
     if (dto.tipoInseminacao === 'TE') {
       if (!dto.idSemen) {
         throw new BadRequestException('TE (Transferência de Embrião) requer idSemen (embrião)');
-      }
-      if (!dto.idDoadora) {
-        throw new BadRequestException('TE (Transferência de Embrião) requer idDoadora (búfala doadora do óvulo)');
       }
     }
 
@@ -132,32 +127,6 @@ export class CoberturaService implements ISoftDelete {
     }
 
     // ============================================================
-    // 4. VALIDAR BÚFALA DOADORA (se TE - Transferência de Embrião)
-    // ============================================================
-    if (dto.idDoadora) {
-      await this.validator.validarAnimalAtivo(dto.idDoadora);
-      await this.validator.validarIdadeMinimaReproducao(dto.idDoadora, 'F');
-      await this.validator.validarIdadeMaximaReproducao(dto.idDoadora, 'F');
-
-      // Verificar que é realmente fêmea
-      const doadora = await this.databaseService.db.query.bufalo.findFirst({
-        where: (bufalo, { eq }) => eq(bufalo.idBufalo, dto.idDoadora),
-        columns: {
-          sexo: true,
-          nome: true,
-        },
-      });
-
-      if (!doadora) {
-        throw new BadRequestException(`Doadora não encontrada: ${dto.idDoadora}`);
-      }
-
-      if (doadora.sexo !== 'F') {
-        throw new BadRequestException(`Animal "${doadora.nome}" não é fêmea. Para TE, idDoadora deve ser uma búfala fêmea.`);
-      }
-    }
-
-    // ============================================================
     // 5. VALIDAR MATERIAL GENÉTICO (se IA, IATF ou TE)
     // ============================================================
     if (dto.idSemen) {
@@ -167,6 +136,7 @@ export class CoberturaService implements ISoftDelete {
           idMaterial: true,
           tipo: true,
           deletedAt: true,
+          idBufaloOrigem: true,
         },
       });
 
@@ -187,14 +157,44 @@ export class CoberturaService implements ISoftDelete {
       if (dto.tipoInseminacao === 'TE' && semen.tipo !== 'Embrião') {
         throw new BadRequestException('TE (Transferência de Embrião) requer material genético do tipo "Embrião"');
       }
+
+      if (dto.tipoInseminacao === 'TE') {
+        const doadoraId = semen.idBufaloOrigem;
+        if (!doadoraId) {
+          throw new BadRequestException('TE (Transferência de Embrião) requer doadora vinculada ao material genético');
+        }
+
+        idDoadoraDerivada = doadoraId;
+
+        await this.validator.validarAnimalAtivo(doadoraId);
+        await this.validator.validarIdadeMinimaReproducao(doadoraId, 'F');
+        await this.validator.validarIdadeMaximaReproducao(doadoraId, 'F');
+
+        const doadora = await this.databaseService.db.query.bufalo.findFirst({
+          where: (bufalo, { eq }) => eq(bufalo.idBufalo, doadoraId),
+          columns: {
+            sexo: true,
+            nome: true,
+          },
+        });
+
+        if (!doadora) {
+          throw new BadRequestException(`Doadora não encontrada: ${doadoraId}`);
+        }
+
+        if (doadora.sexo !== 'F') {
+          throw new BadRequestException(`Animal "${doadora.nome}" não é fêmea. Para TE, a doadora deve ser uma búfala fêmea.`);
+        }
+      }
     }
 
     // ============================================================
     // 6. INSERIR NO BANCO
     // ============================================================
-    const dtoComStatus = {
+    const dtoComStatus: any = {
       ...dto,
       status: dto.status || 'Em andamento',
+      ...(idDoadoraDerivada ? { idDoadora: idDoadoraDerivada } : {}),
     };
 
     const data = await this.coberturaRepo.create(dtoComStatus);

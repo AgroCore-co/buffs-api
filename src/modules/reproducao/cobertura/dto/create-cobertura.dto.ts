@@ -30,23 +30,13 @@ export class CreateCoberturaDto {
 
   @ApiProperty({
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
-    description: 'ID do material genético (sêmen para IA/IATF ou embrião para TE)',
+    description: 'ID do material genético (sêmen para IA/IATF ou embrião para TE). Em TE, a doadora é derivada do material genético.',
     required: false,
   })
   @IsUUID()
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idSemen?: string;
-
-  @ApiProperty({
-    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
-    description: 'ID da búfala doadora do óvulo (obrigatório apenas para TE - Transferência de Embrião)',
-    required: false,
-  })
-  @IsUUID()
-  @IsOptional()
-  @Transform(({ value }) => (value === '' ? undefined : value))
-  idDoadora?: string;
 
   @ApiProperty({
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
@@ -58,7 +48,7 @@ export class CreateCoberturaDto {
 
   @ApiProperty({
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
-    description: 'ID do macho reprodutor (obrigatório apenas para Monta Natural)',
+    description: 'ID do macho reprodutor (obrigatório para Monta Natural, opcional para TE; proibido para IA/IATF)',
     required: false,
   })
   @IsUUID()
@@ -74,7 +64,7 @@ export class CreateCoberturaDto {
 
 • IATF (Inseminação Artificial em Tempo Fixo): Similar à IA, porém utiliza protocolo hormonal para sincronizar o cio e permitir inseminação programada. Requer id_semen (material genético tipo "Sêmen").
 
-• TE (Transferência de Embrião): Técnica avançada onde um embrião (resultado da fecundação in vitro) é implantado em uma fêmea receptora. Requer id_semen (material genético tipo "Embrião") e id_doadora (búfala que forneceu o óvulo).
+• TE (Transferência de Embrião): Técnica avançada onde um embrião (resultado da fecundação in vitro) é implantado em uma fêmea receptora. Requer id_semen (material genético tipo "Embrião"); a doadora é derivada do material genético.
 
 • Monta Natural: Acasalamento natural entre o macho reprodutor e a fêmea. Requer id_bufalo (macho reprodutor).`,
     enum: tiposInseminacao,
