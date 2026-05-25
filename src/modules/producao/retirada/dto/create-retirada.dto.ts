@@ -3,6 +3,11 @@ import { IsUUID, IsNotEmpty, IsOptional, IsDateString, IsBoolean, IsString, IsNu
 import { IsNotFutureDate } from '../../../../core/validators/date.validators';
 
 export class CreateRetiradaDto {
+  @ApiProperty({ example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479', description: 'ID da retirada (UUID)', required: false })
+  @IsUUID('4', { message: 'O id deve ser um UUID valido' })
+  @IsOptional()
+  id?: string;
+
   @ApiProperty({ example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479', description: 'ID da indústria que realizou a coleta' })
   @IsUUID('4', { message: 'O idIndustria deve ser um UUID válido' })
   @IsNotEmpty({ message: 'O idIndustria é obrigatório' })
