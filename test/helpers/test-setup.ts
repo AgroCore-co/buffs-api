@@ -1,5 +1,5 @@
 import { INestApplication } from '@nestjs/common';
-import * as request from 'supertest';
+import request from 'supertest';
 import { inArray } from 'drizzle-orm';
 import { DatabaseService } from '../../src/core/database/database.service';
 import { bufalo, endereco, propriedade, usuariopropriedade } from '../../src/database/schema';
