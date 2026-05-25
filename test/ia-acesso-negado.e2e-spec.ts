@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, it } from '@jest/globals';
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 import request = require('supertest');
 import { AppModule } from '../src/app.module';
+import { TestSetup } from './helpers/test-setup';
 
 interface AuthUser {
   email: string;
@@ -205,6 +206,9 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
     for (const endereco of createdEnderecos) {
       await safeDelete(`/enderecos/${endereco.id}`, endereco.token);
     }
+
+    await TestSetup.deleteAuthenticatedUser(app, ownerA.token);
+    await TestSetup.deleteAuthenticatedUser(app, ownerB.token);
 
     if (app) {
       await app.close();

@@ -9,7 +9,21 @@ import { AuthHelperService } from '../src/core/services/auth-helper.service';
 import { SupabaseAuthGuard } from '../src/modules/auth/guards/auth.guard';
 import { DashboardService } from '../src/modules/dashboard/dashboard.service';
 import { SyncController } from '../src/modules/sync/sync.controller';
-import { SyncRepository } from '../src/modules/sync/repositories/sync.repository';
+import {
+  SyncAlertasRepository,
+  SyncBufalosRepository,
+  SyncCiclosLactacaoRepository,
+  SyncEventosSanitariosRepository,
+  SyncGruposRepository,
+  SyncLotesRepository,
+  SyncMaterialGeneticoRepository,
+  SyncMedicacoesRepository,
+  SyncOrdenhaRepository,
+  SyncPesagensRepository,
+  SyncRacasRepository,
+  SyncRepository,
+  SyncReproducaoRepository,
+} from '../src/modules/sync/repositories';
 import { SyncService } from '../src/modules/sync/sync.service';
 
 @Injectable()
@@ -49,6 +63,54 @@ describe('Sync HTTP Integration (Issue #32)', () => {
     listMaterialGeneticoByPropriedade: jest.fn<AsyncMockFn>(),
   };
 
+  const syncBufalosRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncCiclosLactacaoRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncEventosSanitariosRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncReproducaoRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncOrdenhaRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncPesagensRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncGruposRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncLotesRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncAlertasRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncRacasRepositoryMock = {
+    findAll: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncMaterialGeneticoRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
+  const syncMedicacoesRepositoryMock = {
+    findByPropriedade: jest.fn<AsyncMockFn>(),
+  };
+
   const authHelperMock = {
     getUserId: jest.fn<AsyncMockFn>().mockResolvedValue('user-123'),
     validatePropriedadeAccess: jest.fn<AsyncMockFn>().mockResolvedValue(undefined),
@@ -72,6 +134,78 @@ describe('Sync HTTP Integration (Issue #32)', () => {
   };
 
   function setupRepositoryDefaults(): void {
+    syncBufalosRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idBufalo: 'buf-1', nome: 'Bufalo Teste', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncCiclosLactacaoRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idCicloLactacao: 'lac-1', status: 'Em Lactação', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncEventosSanitariosRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idEventoSanitario: 'san-1', status: 'OK', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncReproducaoRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idReproducao: 'cob-1', status: 'Confirmada', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncOrdenhaRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idOrdenha: 'ord-1', status: 'OK', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncPesagensRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idPesagem: 'pes-1', peso: '620.00', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncGruposRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idGrupo: 'gru-1', nomeGrupo: 'Grupo A', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncLotesRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idLote: 'lot-1', nomeLote: 'Lote A', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncAlertasRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idAlerta: 'ale-1', prioridade: 'ALTA', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncRacasRepositoryMock.findAll.mockResolvedValue({
+      data: [{ idRaca: 'rac-1', nome: 'Murrah', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncMaterialGeneticoRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idMaterial: 'mat-1', tipo: 'Semen', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
+    syncMedicacoesRepositoryMock.findByPropriedade.mockResolvedValue({
+      data: [{ idMedicacao: 'med-1', medicacao: 'Antibiotico', updatedAt: fixedUpdatedAt, deletedAt: null }],
+      total: 1,
+      updatedAt: fixedUpdatedAt,
+    });
+
     syncRepositoryMock.listBufalosByPropriedade.mockResolvedValue({
       data: [{ idBufalo: 'buf-1', nome: 'Bufalo Teste', updatedAt: fixedUpdatedAt, deletedAt: null }],
       total: 1,
@@ -180,6 +314,18 @@ describe('Sync HTTP Integration (Issue #32)', () => {
         { provide: AuthHelperService, useValue: authHelperMock },
         { provide: DashboardService, useValue: dashboardServiceMock },
         { provide: DatabaseService, useValue: databaseServiceMock },
+        { provide: SyncBufalosRepository, useValue: syncBufalosRepositoryMock },
+        { provide: SyncCiclosLactacaoRepository, useValue: syncCiclosLactacaoRepositoryMock },
+        { provide: SyncEventosSanitariosRepository, useValue: syncEventosSanitariosRepositoryMock },
+        { provide: SyncReproducaoRepository, useValue: syncReproducaoRepositoryMock },
+        { provide: SyncOrdenhaRepository, useValue: syncOrdenhaRepositoryMock },
+        { provide: SyncPesagensRepository, useValue: syncPesagensRepositoryMock },
+        { provide: SyncGruposRepository, useValue: syncGruposRepositoryMock },
+        { provide: SyncLotesRepository, useValue: syncLotesRepositoryMock },
+        { provide: SyncAlertasRepository, useValue: syncAlertasRepositoryMock },
+        { provide: SyncRacasRepository, useValue: syncRacasRepositoryMock },
+        { provide: SyncMaterialGeneticoRepository, useValue: syncMaterialGeneticoRepositoryMock },
+        { provide: SyncMedicacoesRepository, useValue: syncMedicacoesRepositoryMock },
       ],
     });
 

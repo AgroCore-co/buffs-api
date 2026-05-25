@@ -116,6 +116,8 @@ describe('Producao Contracts E2E (AppModule + DB real)', () => {
     await safeDelete(`/propriedades/${idPropriedade}`);
     await safeDelete(`/enderecos/${idEndereco}`);
 
+    await TestSetup.deleteAuthenticatedUser(app, token);
+
     if (app) {
       await app.close();
     }
