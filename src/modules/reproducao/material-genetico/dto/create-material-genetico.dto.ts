@@ -26,7 +26,7 @@ export class CreateMaterialGeneticoDto {
 
   @ApiProperty({
     example: '550e8400-e29b-41d4-a716-446655440000',
-    description: 'ID do búfalo do qual o material foi coletado (se a origem for "Coleta Própria")',
+    description: 'ID do búfalo do qual o material foi coletado (se a origem for "Coleta Própria"). Sêmen: macho; embrião/óvulo: fêmea.',
     required: false,
   })
   @Transform(({ value }) => (value === '' ? undefined : value))
