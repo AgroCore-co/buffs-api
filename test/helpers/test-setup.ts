@@ -1,5 +1,8 @@
 import { INestApplication } from '@nestjs/common';
 import * as request from 'supertest';
+import { inArray } from 'drizzle-orm';
+import { DatabaseService } from '../../src/core/database/database.service';
+import { bufalo, endereco, propriedade, usuariopropriedade } from '../../src/database/schema';
 
 /**
  * Helper para setup de testes E2E
@@ -18,6 +21,7 @@ export interface TestUser {
   telefone: string;
   token?: string;
   userId?: string;
+  idUsuario?: string;
 }
 
 export class TestSetup {
@@ -27,12 +31,14 @@ export class TestSetup {
     racas: string[];
     grupos: string[];
     enderecos: string[];
+    usuarios: { idUsuario: string; token: string }[];
   } = {
     bufalos: [],
     propriedades: [],
     racas: [],
     grupos: [],
     enderecos: [],
+    usuarios: [],
   };
 
   /**
@@ -72,6 +78,20 @@ export class TestSetup {
         testUser.token = loginResponse.body.access_token;
         testUser.userId = loginResponse.body.user?.id;
 
+        if (testUser.token) {
+          const profileResponse = await request(app.getHttpServer())
+            .get('/usuarios/me')
+            .set('Authorization', `Bearer ${testUser.token}`);
+
+          if (profileResponse.status === 200) {
+            const idUsuario = profileResponse.body?.id_usuario || profileResponse.body?.idUsuario || profileResponse.body?.id;
+            if (idUsuario) {
+              testUser.idUsuario = idUsuario;
+              this.createdResources.usuarios.push({ idUsuario, token: testUser.token });
+            }
+          }
+        }
+
         console.log('✅ Usuário autenticado:', { email: testUser.email, hasToken: !!testUser.token });
       }
     } catch (error) {
@@ -110,9 +130,9 @@ export class TestSetup {
       const propriedadeData = {
         nome: 'Fazenda Teste E2E',
         cnpj: '12.345.678/0001-90',
-        id_endereco: idEndereco,
+        idEndereco,
         p_abcb: false,
-        tipo_manejo: 'P',
+        tipoManejo: 'P',
       };
 
       console.log('🏠 Criando propriedade com dados:', propriedadeData);
@@ -176,11 +196,11 @@ export class TestSetup {
     data: {
       nome: string;
       sexo: 'M' | 'F';
-      dt_nascimento: string;
-      id_propriedade: string;
-      id_raca: string;
-      id_pai?: string;
-      id_mae?: string;
+      dtNascimento: string;
+      idPropriedade: string;
+      idRaca: string;
+      idPai?: string;
+      idMae?: string;
     },
   ): Promise<any> {
     try {
@@ -199,6 +219,47 @@ export class TestSetup {
    * Limpa todos os recursos criados durante os testes
    */
   static async cleanup(app: INestApplication, token: string): Promise<void> {
+    const databaseService = app.get(DatabaseService, { strict: false });
+
+    // Hard delete de búfalos para liberar FKs da propriedade
+    if (databaseService && this.createdResources.bufalos.length > 0) {
+      try {
+        await databaseService.db
+          .delete(bufalo)
+          .where(inArray(bufalo.idBufalo, this.createdResources.bufalos));
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+    }
+
+    if (databaseService && this.createdResources.propriedades.length > 0) {
+      try {
+        await databaseService.db
+          .delete(usuariopropriedade)
+          .where(inArray(usuariopropriedade.idPropriedade, this.createdResources.propriedades));
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+
+      try {
+        await databaseService.db
+          .delete(propriedade)
+          .where(inArray(propriedade.idPropriedade, this.createdResources.propriedades));
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+    }
+
+    if (databaseService && this.createdResources.enderecos.length > 0) {
+      try {
+        await databaseService.db
+          .delete(endereco)
+          .where(inArray(endereco.idEndereco, this.createdResources.enderecos));
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+    }
+
     // Limpa búfalos
     for (const bufaloId of this.createdResources.bufalos) {
       try {
@@ -235,6 +296,16 @@ export class TestSetup {
       }
     }
 
+    for (const user of this.createdResources.usuarios) {
+      try {
+        await request(app.getHttpServer())
+          .delete(`/usuarios/${user.idUsuario}`)
+          .set('Authorization', `Bearer ${user.token}`);
+      } catch (error) {
+        // Ignora erros de limpeza
+      }
+    }
+
     // Reseta arrays
     this.createdResources = {
       bufalos: [],
@@ -242,7 +313,26 @@ export class TestSetup {
       racas: [],
       grupos: [],
       enderecos: [],
+      usuarios: [],
     };
+  }
+
+  static async deleteAuthenticatedUser(app: INestApplication, token: string): Promise<void> {
+    try {
+      const profileResponse = await request(app.getHttpServer()).get('/usuarios/me').set('Authorization', `Bearer ${token}`);
+      if (profileResponse.status !== 200) {
+        return;
+      }
+
+      const idUsuario = profileResponse.body?.id_usuario || profileResponse.body?.idUsuario || profileResponse.body?.id;
+      if (!idUsuario) {
+        return;
+      }
+
+      await request(app.getHttpServer()).delete(`/usuarios/${idUsuario}`).set('Authorization', `Bearer ${token}`);
+    } catch (error) {
+      // Ignora erros de limpeza
+    }
   }
 
   /**
