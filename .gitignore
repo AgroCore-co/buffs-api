@@ -49,3 +49,6 @@ docker-compose.override.yml
 
 # Ignorar logs locais
 *.log
+
+# Documentos gerados pelo Claude
+docs/superpowers/

@@ -11,9 +11,9 @@ export const BufaloFixtures = {
   validMacho: (idPropriedade: string, idRaca: string) => ({
     nome: 'Valente E2E',
     sexo: 'M' as const,
-    dt_nascimento: '2020-01-15',
-    id_propriedade: idPropriedade,
-    id_raca: idRaca,
+    dtNascimento: '2020-01-15',
+    idPropriedade,
+    idRaca,
     brinco: 'E2E-001',
     microchip: '982000123456789',
   }),
@@ -24,9 +24,9 @@ export const BufaloFixtures = {
   validFemea: (idPropriedade: string, idRaca: string) => ({
     nome: 'Princesa E2E',
     sexo: 'F' as const,
-    dt_nascimento: '2019-06-20',
-    id_propriedade: idPropriedade,
-    id_raca: idRaca,
+    dtNascimento: '2019-06-20',
+    idPropriedade,
+    idRaca,
     brinco: 'E2E-002',
   }),
 
@@ -41,9 +41,9 @@ export const BufaloFixtures = {
     return {
       nome: 'Bezerro E2E',
       sexo: 'M' as const,
-      dt_nascimento: nascimento.toISOString().split('T')[0],
-      id_propriedade: idPropriedade,
-      id_raca: idRaca,
+      dtNascimento: nascimento.toISOString().split('T')[0],
+      idPropriedade,
+      idRaca,
     };
   },
 
@@ -58,9 +58,9 @@ export const BufaloFixtures = {
     return {
       nome: 'Novilho E2E',
       sexo: 'M' as const,
-      dt_nascimento: nascimento.toISOString().split('T')[0],
-      id_propriedade: idPropriedade,
-      id_raca: idRaca,
+      dtNascimento: nascimento.toISOString().split('T')[0],
+      idPropriedade,
+      idRaca,
     };
   },
 
@@ -75,9 +75,9 @@ export const BufaloFixtures = {
     return {
       nome: 'Touro E2E',
       sexo: 'M' as const,
-      dt_nascimento: nascimento.toISOString().split('T')[0],
-      id_propriedade: idPropriedade,
-      id_raca: idRaca,
+      dtNascimento: nascimento.toISOString().split('T')[0],
+      idPropriedade,
+      idRaca,
     };
   },
 
@@ -92,9 +92,9 @@ export const BufaloFixtures = {
     return {
       nome: 'Vaca E2E',
       sexo: 'F' as const,
-      dt_nascimento: nascimento.toISOString().split('T')[0],
-      id_propriedade: idPropriedade,
-      id_raca: idRaca,
+      dtNascimento: nascimento.toISOString().split('T')[0],
+      idPropriedade,
+      idRaca,
     };
   },
 
@@ -104,9 +104,9 @@ export const BufaloFixtures = {
   invalidNomeVazio: (idPropriedade: string, idRaca: string) => ({
     nome: '',
     sexo: 'M' as const,
-    dt_nascimento: '2020-01-01',
-    id_propriedade: idPropriedade,
-    id_raca: idRaca,
+    dtNascimento: '2020-01-01',
+    idPropriedade,
+    idRaca,
   }),
 
   /**
@@ -115,9 +115,9 @@ export const BufaloFixtures = {
   invalidSexo: (idPropriedade: string, idRaca: string) => ({
     nome: 'Teste Inválido',
     sexo: 'X' as any,
-    dt_nascimento: '2020-01-01',
-    id_propriedade: idPropriedade,
-    id_raca: idRaca,
+    dtNascimento: '2020-01-01',
+    idPropriedade,
+    idRaca,
   }),
 
   /**
@@ -130,9 +130,9 @@ export const BufaloFixtures = {
     return {
       nome: 'Teste Futuro',
       sexo: 'M' as const,
-      dt_nascimento: futuro.toISOString().split('T')[0],
-      id_propriedade: idPropriedade,
-      id_raca: idRaca,
+      dtNascimento: futuro.toISOString().split('T')[0],
+      idPropriedade,
+      idRaca,
     };
   },
 };

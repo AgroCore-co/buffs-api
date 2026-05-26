@@ -36,6 +36,12 @@ export class SyncController {
     return this.syncService.getReproducao(propriedadeId, user, updatedAt);
   }
 
+  @Get('ordenha')
+  @ApiOperation({ summary: 'Sincroniza ordenhas por propriedade (offline-first)' })
+  getOrdenha(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getOrdenha(propriedadeId, user, updatedAt);
+  }
+
   @Get('zootecnico/pesagens')
   @ApiOperation({ summary: 'Sincroniza pesagens zootecnicas por propriedade (offline-first)' })
   getPesagens(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
@@ -46,6 +52,12 @@ export class SyncController {
   @ApiOperation({ summary: 'Sincroniza grupos por propriedade (offline-first)' })
   getGrupos(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
     return this.syncService.getGrupos(propriedadeId, user, updatedAt);
+  }
+
+  @Get('lotes')
+  @ApiOperation({ summary: 'Sincroniza lotes/piquetes por propriedade (offline-first)' })
+  getLotes(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getLotes(propriedadeId, user, updatedAt);
   }
 
   @Get('alertas')
@@ -64,6 +76,12 @@ export class SyncController {
   @ApiOperation({ summary: 'Sincroniza medicacoes por propriedade (offline-first)' })
   getMedicacoes(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
     return this.syncService.getMedicacoes(propriedadeId, user, updatedAt);
+  }
+
+  @Get('material-genetico')
+  @ApiOperation({ summary: 'Sincroniza material genetico por propriedade (offline-first)' })
+  getMaterialGenetico(@Query('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Query('updated_at') updatedAt?: string) {
+    return this.syncService.getMaterialGenetico(propriedadeId, user, updatedAt);
   }
 
   @Get(':id_propriedade/bufalos')

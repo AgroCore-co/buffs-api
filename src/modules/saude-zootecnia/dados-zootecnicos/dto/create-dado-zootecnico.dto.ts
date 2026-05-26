@@ -1,8 +1,13 @@
-import { IsNotEmpty, IsNumber, IsString, IsOptional, IsDate } from 'class-validator';
+import { IsNotEmpty, IsNumber, IsString, IsOptional, IsDate, IsUUID } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 
 export class CreateDadoZootecnicoDto {
+  @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  id?: string;
+
   @ApiProperty({ description: 'Peso do animal em kg', example: 320.5 })
   @IsNumber()
   @IsNotEmpty()

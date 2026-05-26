@@ -10,6 +10,7 @@ export class OrdenhaRepositoryDrizzle {
 
   async criar(createDto: CreateDadosLactacaoDto, idUsuario: string) {
     const data = {
+      ...(createDto.id ? { idLact: createDto.id } : {}),
       idBufala: createDto.idBufala,
       idUsuario: idUsuario,
       idCicloLactacao: createDto.idCicloLactacao,

@@ -8,7 +8,10 @@ import {
   SyncCiclosLactacaoRepository,
   SyncEventosSanitariosRepository,
   SyncGruposRepository,
+  SyncLotesRepository,
+  SyncMaterialGeneticoRepository,
   SyncMedicacoesRepository,
+  SyncOrdenhaRepository,
   SyncPesagensRepository,
   SyncRacasRepository,
   SyncRepository,
@@ -26,10 +29,13 @@ describe('SyncService', () => {
   let syncCiclosLactacaoRepository: jest.Mocked<SyncCiclosLactacaoRepository>;
   let syncEventosSanitariosRepository: jest.Mocked<SyncEventosSanitariosRepository>;
   let syncReproducaoRepository: jest.Mocked<SyncReproducaoRepository>;
+  let syncOrdenhaRepository: jest.Mocked<SyncOrdenhaRepository>;
   let syncPesagensRepository: jest.Mocked<SyncPesagensRepository>;
   let syncGruposRepository: jest.Mocked<SyncGruposRepository>;
+  let syncLotesRepository: jest.Mocked<SyncLotesRepository>;
   let syncAlertasRepository: jest.Mocked<SyncAlertasRepository>;
   let syncRacasRepository: jest.Mocked<SyncRacasRepository>;
+  let syncMaterialGeneticoRepository: jest.Mocked<SyncMaterialGeneticoRepository>;
   let syncMedicacoesRepository: jest.Mocked<SyncMedicacoesRepository>;
 
   const user = { email: 'sync@example.com' };
@@ -77,6 +83,10 @@ describe('SyncService', () => {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncReproducaoRepository>;
 
+    syncOrdenhaRepository = {
+      findByPropriedade: jest.fn(),
+    } as unknown as jest.Mocked<SyncOrdenhaRepository>;
+
     syncPesagensRepository = {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncPesagensRepository>;
@@ -85,6 +95,10 @@ describe('SyncService', () => {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncGruposRepository>;
 
+    syncLotesRepository = {
+      findByPropriedade: jest.fn(),
+    } as unknown as jest.Mocked<SyncLotesRepository>;
+
     syncAlertasRepository = {
       findByPropriedade: jest.fn(),
     } as unknown as jest.Mocked<SyncAlertasRepository>;
@@ -92,6 +106,10 @@ describe('SyncService', () => {
     syncRacasRepository = {
       findAll: jest.fn(),
     } as unknown as jest.Mocked<SyncRacasRepository>;
+
+    syncMaterialGeneticoRepository = {
+      findByPropriedade: jest.fn(),
+    } as unknown as jest.Mocked<SyncMaterialGeneticoRepository>;
 
     syncMedicacoesRepository = {
       findByPropriedade: jest.fn(),
@@ -105,10 +123,13 @@ describe('SyncService', () => {
       syncCiclosLactacaoRepository,
       syncEventosSanitariosRepository,
       syncReproducaoRepository,
+      syncOrdenhaRepository,
       syncPesagensRepository,
       syncGruposRepository,
+      syncLotesRepository,
       syncAlertasRepository,
       syncRacasRepository,
+      syncMaterialGeneticoRepository,
       syncMedicacoesRepository,
     );
 

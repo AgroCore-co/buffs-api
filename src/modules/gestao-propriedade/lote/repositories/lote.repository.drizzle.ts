@@ -25,6 +25,7 @@ export class LoteRepositoryDrizzle {
       const [result] = await this.databaseService.db
         .insert(lote)
         .values({
+          ...(createLoteDto.id ? { idLote: createLoteDto.id } : {}),
           nomeLote: createLoteDto.nomeLote,
           idPropriedade: createLoteDto.idPropriedade,
           idGrupo: createLoteDto.idGrupo,

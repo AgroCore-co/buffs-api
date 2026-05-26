@@ -4,6 +4,11 @@ import { ToBoolean } from '../../../../core/decorators';
 import { IsAfterDate, IsNotFutureDate } from '../../../../core/validators';
 
 export class CreateDadosSanitariosDto {
+  @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  id?: string;
+
   @ApiProperty({ description: 'ID do búfalo atendido', example: '<UUID>' })
   @IsUUID()
   idBufalo: string;

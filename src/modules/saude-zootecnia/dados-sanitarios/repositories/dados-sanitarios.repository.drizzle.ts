@@ -14,6 +14,7 @@ export class DadosSanitariosRepositoryDrizzle {
       const [result] = await this.databaseService.db
         .insert(dadossanitarios)
         .values({
+          ...(dto.id ? { idSanit: dto.id } : {}),
           idBufalo: dto.idBufalo,
           idMedicao: dto.idMedicao,
           dtAplicacao: dto.dtAplicacao,

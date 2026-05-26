@@ -51,6 +51,15 @@ export class MaxAgeValidator implements ValidatorConstraintInterface {
 // para que o Swagger possa documentar cada campo da API.
 
 export class CreateBufaloDto {
+  @ApiProperty({
+    required: false,
+    description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.',
+    example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
+  })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 valido' })
+  id?: string;
+
   @ApiProperty({ description: 'Nome de identificação do búfalo.', example: 'Valente', maxLength: 50 })
   @IsString({ message: 'O nome deve ser um texto' })
   @IsNotEmpty({ message: 'O nome é obrigatório' })

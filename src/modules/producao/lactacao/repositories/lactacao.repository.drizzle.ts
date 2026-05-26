@@ -16,6 +16,7 @@ export class LactacaoRepositoryDrizzle {
    */
   async criar(data: any) {
     const insertData = {
+      ...(data.id ? { idCicloLactacao: data.id } : {}),
       idBufala: data.idBufala,
       idPropriedade: data.idPropriedade,
       dtParto: data.dtParto,

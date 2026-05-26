@@ -487,6 +487,7 @@ export class BufaloRepositoryDrizzle {
 
       // Mapeia snake_case (DTO) → camelCase (schema)
       const mappedData = {
+        ...(data.id ? { idBufalo: data.id } : {}),
         nome: data.nome,
         brinco: data.brinco,
         microchip: data.microchip,

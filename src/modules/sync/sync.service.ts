@@ -8,7 +8,10 @@ import {
   SyncCiclosLactacaoRepository,
   SyncEventosSanitariosRepository,
   SyncGruposRepository,
+  SyncLotesRepository,
+  SyncMaterialGeneticoRepository,
   SyncMedicacoesRepository,
+  SyncOrdenhaRepository,
   SyncPesagensRepository,
   SyncRacasRepository,
   SyncRepository,
@@ -36,10 +39,13 @@ export class SyncService {
     private readonly syncCiclosLactacaoRepository: SyncCiclosLactacaoRepository,
     private readonly syncEventosSanitariosRepository: SyncEventosSanitariosRepository,
     private readonly syncReproducaoRepository: SyncReproducaoRepository,
+    private readonly syncOrdenhaRepository: SyncOrdenhaRepository,
     private readonly syncPesagensRepository: SyncPesagensRepository,
     private readonly syncGruposRepository: SyncGruposRepository,
+    private readonly syncLotesRepository: SyncLotesRepository,
     private readonly syncAlertasRepository: SyncAlertasRepository,
     private readonly syncRacasRepository: SyncRacasRepository,
+    private readonly syncMaterialGeneticoRepository: SyncMaterialGeneticoRepository,
     private readonly syncMedicacoesRepository: SyncMedicacoesRepository,
   ) {}
 
@@ -63,6 +69,11 @@ export class SyncService {
     return this.syncReproducaoRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
   }
 
+  async getOrdenha(idPropriedade: string, user: SyncUser, updatedAt?: string) {
+    await this.validatePropertyAccess(idPropriedade, user);
+    return this.syncOrdenhaRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
+  }
+
   async getPesagens(idPropriedade: string, user: SyncUser, updatedAt?: string) {
     await this.validatePropertyAccess(idPropriedade, user);
     return this.syncPesagensRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
@@ -71,6 +82,11 @@ export class SyncService {
   async getGrupos(idPropriedade: string, user: SyncUser, updatedAt?: string) {
     await this.validatePropertyAccess(idPropriedade, user);
     return this.syncGruposRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
+  }
+
+  async getLotes(idPropriedade: string, user: SyncUser, updatedAt?: string) {
+    await this.validatePropertyAccess(idPropriedade, user);
+    return this.syncLotesRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
   }
 
   async getAlertas(idPropriedade: string, user: SyncUser, updatedAt?: string) {
@@ -85,6 +101,11 @@ export class SyncService {
   async getMedicacoes(idPropriedade: string, user: SyncUser, updatedAt?: string) {
     await this.validatePropertyAccess(idPropriedade, user);
     return this.syncMedicacoesRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
+  }
+
+  async getMaterialGenetico(idPropriedade: string, user: SyncUser, updatedAt?: string) {
+    await this.validatePropertyAccess(idPropriedade, user);
+    return this.syncMaterialGeneticoRepository.findByPropriedade(idPropriedade, this.normalizeUpdatedAt(updatedAt));
   }
 
   async syncBufalos(id_propriedade: string, user: SyncUser, paginationDto: SyncPaginationDto): Promise<SyncResponse<Record<string, unknown>>> {

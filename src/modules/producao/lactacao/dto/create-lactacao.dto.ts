@@ -8,6 +8,11 @@ export enum StatusCicloLactacao {
 }
 
 export class CreateCicloLactacaoDto {
+  @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  id?: string;
+
   @ApiProperty({ description: 'ID da búfala', example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
   @IsUUID('4', { message: 'O idBufala deve ser um UUID válido' })
   idBufala: string;

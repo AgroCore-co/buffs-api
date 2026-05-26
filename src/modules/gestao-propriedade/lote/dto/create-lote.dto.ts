@@ -3,6 +3,11 @@ import { IsObject, IsString, IsNotEmpty, IsOptional, IsUUID, IsInt, IsPositive }
 import { Transform } from 'class-transformer';
 
 export class CreateLoteDto {
+  @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
+  @IsOptional()
+  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  id?: string;
+
   @ApiProperty({
     description: 'Nome de identificação do lote/piquete.',
     example: 'Pasto da Sede',
