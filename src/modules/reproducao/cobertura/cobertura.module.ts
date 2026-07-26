@@ -8,6 +8,9 @@ import { AuthModule } from 'src/modules/auth/auth.module';
 import { AlertasModule } from 'src/modules/alerta/alerta.module';
 import { LoggerModule } from 'src/core/logger/logger.module';
 import { CacheConfigModule } from 'src/core/cache/cache.module';
+import { ResumoReprodutivoController } from './controllers/resumo-reprodutivo.controller';
+import { ResumoReprodutivoService } from './services/resumo-reprodutivo.service';
+import { GenealogiaModule } from '../genealogia/genealogia.module';
 
 /**
  * Módulo de coberturas com Clean Architecture usando Drizzle ORM.
@@ -23,8 +26,9 @@ import { CacheConfigModule } from 'src/core/cache/cache.module';
  * - Transações para operações críticas
  */
 @Module({
-  imports: [DatabaseModule, AuthModule, AlertasModule, LoggerModule, CacheConfigModule],
-  controllers: [CoberturaController],
-  providers: [CoberturaService, CoberturaRepositoryDrizzle, CoberturaValidatorDrizzle],
+  imports: [DatabaseModule, AuthModule, AlertasModule, LoggerModule, CacheConfigModule, GenealogiaModule],
+  controllers: [CoberturaController, ResumoReprodutivoController],
+  providers: [CoberturaService, CoberturaRepositoryDrizzle, CoberturaValidatorDrizzle, ResumoReprodutivoService],
+  exports: [ResumoReprodutivoService],
 })
 export class CoberturaModule {}
