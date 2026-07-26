@@ -19,22 +19,44 @@ export class VacinacaoRepositoryDrizzle {
   constructor(
     private readonly dadosSanitariosRepository: DadosSanitariosRepositoryDrizzle,
     private readonly databaseService: DatabaseService,
-  ) {}
+  ) { }
 
   private vacinaTipoTratamentoPredicate() {
-    const normalizedTipoTratamento = sql`LOWER(REGEXP_REPLACE(COALESCE(${medicacoes.tipoTratamento}, ''), '[^a-zA-Z0-9]+', '', 'g'))`;
+    // Usa translate() para substituir caracteres acentuados por equivalentes ASCII antes de remover não-alfanuméricos,
+    // alinhando com o comportamento de normalizeToken em JS (decomposição NFD + remoção de diacríticos).
+    // Sem isso, 'Vacinação' se torna 'Vacinao' em vez de 'vacinacao'.
+    // IMPORTANTE: accentedChars e asciiChars DEVEM ter o mesmo comprimento (48 chars cada).
+    // O mapeamento é posicional: accentedChars[i] → asciiChars[i].
+    // Grupos: á(5) é(4) ê(4) í(4) ó(5) ú(4) ç(1) ñ(1) + maiúsculas = 48 chars.
+    const accentedChars = 'áàâãäéèêëíìîïóòôõöúùûüçñÁÀÂÃÄÉÈÊËÍÌÎÏÓÒÔÕÖÚÙÛÜÇÑ';
+    const asciiChars = 'aaaaaeeeeiiiioooooUUUUcnAAAAAEEEEIIIIOOOOOUUUUCN';
+
+    const normalizedTipoTratamento = sql`LOWER(REGEXP_REPLACE(TRANSLATE(COALESCE(${medicacoes.tipoTratamento}, ''), ${accentedChars}, ${asciiChars}), '[^a-zA-Z0-9]+', '', 'g'))`;
 
     const aliasPredicates = this.vacinacaoAliases.map((alias) => sql`${normalizedTipoTratamento} = ${alias}`);
     const legacyAliasPredicate = aliasPredicates.length > 0 ? sql`(${sql.join(aliasPredicates, sql` OR `)})` : sql`FALSE`;
 
+    // Também normaliza a comparação em UPPER para remover acentos
+    const normalizedUpper = sql`UPPER(REGEXP_REPLACE(TRANSLATE(COALESCE(${medicacoes.tipoTratamento}, ''), ${accentedChars}, ${asciiChars}), '[^a-zA-Z0-9]+', '', 'g'))`;
+
+    // Normalização do campo doenca do próprio registro sanitário (fallback sem medicação vinculada)
+    const normalizedDoenca = sql`LOWER(REGEXP_REPLACE(TRANSLATE(COALESCE(${dadossanitarios.doenca}, ''), ${accentedChars}, ${asciiChars}), '[^a-zA-Z0-9]+', '', 'g'))`;
+
     return sql`(
-      UPPER(COALESCE(${medicacoes.tipoTratamento}, '')) = ${TipoTratamentoMedicacao.VACINACAO}
+      ${normalizedUpper} = ${TipoTratamentoMedicacao.VACINACAO}
       OR ${legacyAliasPredicate}
       OR (
         COALESCE(${medicacoes.tipoTratamento}, '') = ''
         AND (
           LOWER(COALESCE(${medicacoes.medicacao}, '')) LIKE 'vacina%'
           OR LOWER(COALESCE(${medicacoes.medicacao}, '')) LIKE 'imuniza%'
+        )
+      )
+      OR (
+        ${dadossanitarios.idMedicao} IS NULL
+        AND (
+          ${normalizedDoenca} LIKE 'vacin%'
+          OR ${normalizedDoenca} LIKE 'imuniz%'
         )
       )
     )`;
@@ -75,6 +97,13 @@ export class VacinacaoRepositoryDrizzle {
    */
   async findVacinasByBufalo(idBufalo: string, limit: number, offset: number) {
     const whereClause = this.vacinaWhereByBufalo(idBufalo);
+
+    console.log(this.databaseService.db
+      .select()
+      .from(dadossanitarios)
+      .leftJoin(medicacoes, eq(dadossanitarios.idMedicao, medicacoes.idMedicacao))
+      .where(whereClause)
+      .toSQL());
 
     const [data, totalResult] = await Promise.all([
       this.databaseService.db
