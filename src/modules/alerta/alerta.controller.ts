@@ -200,6 +200,67 @@ export class AlertasController {
     return this.alertasService.findByPropriedade(id_propriedade, incluirVistos, paginationDto, nichosArray, prioridade);
   }
 
+  @Get('animal/:id_bufalo')
+  @UseInterceptors(CacheInterceptor)
+  @CacheTTL(30)
+  @ApiOperation({
+    summary: 'Lista alertas de um búfalo específico',
+    description: `
+      Retorna alertas de um animal (búfalo) específico com suporte a filtros avançados e paginação real.
+      
+      **Uso principal:** aba Eventos do prontuário do animal.
+      
+      **Filtros disponíveis:**
+      - **nichos**: Filtra por um ou mais nichos (CLINICO, SANITARIO, REPRODUCAO, MANEJO, PRODUCAO)
+      - **incluirVistos**: Inclui ou exclui alertas já visualizados
+      - **prioridade**: Filtra por nível de prioridade (BAIXA, MEDIA, ALTA)
+      - **paginação**: Controle real de página e limite — \`meta.total\` reflete somente os alertas do animal
+      
+      **Response inclui join \`bufalo: { nome, brinco }\`** igual ao endpoint por propriedade.
+    `,
+  })
+  @ApiParam({ name: 'id_bufalo', description: 'UUID do búfalo', type: 'string' })
+  @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
+  @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
+  @ApiQuery({
+    name: 'incluirVistos',
+    required: false,
+    description: 'Se true, inclui alertas já visualizados',
+    type: Boolean,
+    example: false,
+  })
+  @ApiQuery({
+    name: 'nichos',
+    required: false,
+    description: 'Filtra por nichos específicos. Pode enviar múltiplos valores.',
+    enum: NichoAlerta,
+    isArray: true,
+    example: ['CLINICO', 'SANITARIO'],
+  })
+  @ApiQuery({
+    name: 'prioridade',
+    required: false,
+    description: 'Filtra por prioridade específica',
+    enum: PrioridadeAlerta,
+    example: 'ALTA',
+  })
+  @ApiResponse({
+    status: 200,
+    description: 'Lista de alertas do animal retornada com sucesso, com paginação e join bufalo.',
+  })
+  findByAnimal(
+    @Param('id_bufalo', ParseUUIDPipe) id_bufalo: string,
+    @Query('incluirVistos', new ParseBoolPipe({ optional: true })) incluirVistos?: boolean,
+    @Query('nichos') nichos?: string | string[],
+    @Query('prioridade') prioridade?: PrioridadeAlerta,
+    @Query('page') page?: number,
+    @Query('limit') limit?: number,
+  ) {
+    const paginationDto: PaginationDto = { page, limit };
+    const nichosArray = this.normalizarNichos(nichos);
+    return this.alertasService.findByAnimal(id_bufalo, incluirVistos, paginationDto, nichosArray, prioridade);
+  }
+
   @Get(':id')
   @UseInterceptors(CacheInterceptor)
   @CacheTTL(30)

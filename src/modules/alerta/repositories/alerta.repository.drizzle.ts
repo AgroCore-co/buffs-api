@@ -272,6 +272,85 @@ export class AlertaRepositoryDrizzle {
   }
 
   /**
+   * Busca alertas de um animal específico com filtros e paginação
+   */
+  async findByAnimal(filters: {
+    animalId: string;
+    visto?: boolean;
+    nichos?: string[];
+    prioridade?: string;
+    limit: number;
+    offset: number;
+  }) {
+    try {
+      const conditions = [eq(alertas.animalId, filters.animalId)];
+
+      if (filters.visto !== undefined) {
+        conditions.push(eq(alertas.visto, filters.visto));
+      }
+
+      if (filters.nichos && filters.nichos.length > 0) {
+        conditions.push(inArray(alertas.nicho, filters.nichos));
+      }
+
+      if (filters.prioridade) {
+        conditions.push(eq(alertas.prioridade, filters.prioridade));
+      }
+
+      const result = await this.databaseService.db.query.alertas.findMany({
+        where: and(...conditions),
+        with: {
+          bufalo: {
+            columns: {
+              nome: true,
+              brinco: true,
+            },
+          },
+        },
+        orderBy: [asc(alertas.dataAlerta), desc(alertas.prioridade)],
+        limit: filters.limit,
+        offset: filters.offset,
+      });
+
+      return { data: result, error: null };
+    } catch (error) {
+      this.logRepositoryError('findByAnimal', error);
+      return { data: [], error };
+    }
+  }
+
+  /**
+   * Conta alertas de um animal específico com filtros
+   */
+  async countByAnimal(filters: { animalId: string; visto?: boolean; nichos?: string[]; prioridade?: string }) {
+    try {
+      const conditions = [eq(alertas.animalId, filters.animalId)];
+
+      if (filters.visto !== undefined) {
+        conditions.push(eq(alertas.visto, filters.visto));
+      }
+
+      if (filters.nichos && filters.nichos.length > 0) {
+        conditions.push(inArray(alertas.nicho, filters.nichos));
+      }
+
+      if (filters.prioridade) {
+        conditions.push(eq(alertas.prioridade, filters.prioridade));
+      }
+
+      const result = await this.databaseService.db
+        .select({ count: count() })
+        .from(alertas)
+        .where(and(...conditions));
+
+      return { count: result[0]?.count ?? 0, error: null };
+    } catch (error) {
+      this.logRepositoryError('countByAnimal', error);
+      return { count: 0, error };
+    }
+  }
+
+  /**
    * Busca um alerta por ID
    */
   async findOne(idAlerta: string) {

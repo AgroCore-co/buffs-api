@@ -29,6 +29,15 @@ interface AlertaPropriedadeFilter {
   offset: number;
 }
 
+interface AlertaAnimalFilter {
+  animalId: string;
+  visto?: boolean;
+  nichos?: string[];
+  prioridade?: string;
+  limit: number;
+  offset: number;
+}
+
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  * SERVIÇO DE ALERTAS - GESTÃO E PERSISTÊNCIA
@@ -449,6 +458,71 @@ export class AlertasService {
 
       if (error) {
         throw new InternalServerErrorException(`Falha ao buscar alertas da propriedade: ${getErrorMessage(error)}`);
+      }
+
+      const formattedData = formatDateFieldsArray(data, ['data_alerta']);
+      return createPaginatedResponse(formattedData, count || 0, page, limitValue);
+    } catch (error: unknown) {
+      throw error;
+    }
+  }
+
+  /**
+   * Retorna alertas paginados de um búfalo específico com filtros avançados.
+   *
+   * **Filtros disponíveis:**
+   * - **nichos**: Filtra por um ou mais nichos (CLINICO, SANITARIO, REPRODUCAO, MANEJO, PRODUCAO)
+   * - **incluirVistos**: Inclui ou exclui alertas já visualizados
+   * - **prioridade**: Filtra por nível de prioridade (BAIXA, MEDIA, ALTA)
+   *
+   * @param id_bufalo - UUID do búfalo
+   * @param incluirVistos - Se `true`, inclui alertas já marcados como vistos (padrão: false)
+   * @param paginationDto - Parâmetros de paginação (page e limit)
+   * @param nichos - Array opcional de nichos para filtrar
+   * @param prioridade - Prioridade opcional para filtrar
+   * @returns Resposta paginada contendo os alertas do animal com join bufalo
+   * @throws InternalServerErrorException - Se houver erro ao buscar ou contar alertas
+   */
+  async findByAnimal(
+    id_bufalo: string,
+    incluirVistos = false,
+    paginationDto: PaginationDto = {},
+    nichos?: string[],
+    prioridade?: string,
+  ): Promise<PaginatedResponse<any>> {
+    try {
+      const { page = 1, limit = 10 } = paginationDto;
+      const { limit: limitValue, offset } = calculatePaginationParams(page, limit);
+
+      const filters: AlertaAnimalFilter = {
+        animalId: id_bufalo,
+        limit: limitValue,
+        offset,
+      };
+
+      if (!incluirVistos) {
+        filters.visto = false;
+      }
+
+      if (nichos && nichos.length > 0) {
+        filters.nichos = nichos;
+      }
+
+      if (prioridade) {
+        filters.prioridade = prioridade;
+      }
+
+      // Contar total
+      const { count, error: countError } = await this.alertaRepo.countByAnimal(filters);
+      if (countError) {
+        throw new InternalServerErrorException(`Falha ao contar alertas do animal: ${getErrorMessage(countError)}`);
+      }
+
+      // Buscar dados com paginação
+      const { data, error } = await this.alertaRepo.findByAnimal(filters);
+
+      if (error) {
+        throw new InternalServerErrorException(`Falha ao buscar alertas do animal: ${getErrorMessage(error)}`);
       }
 
       const formattedData = formatDateFieldsArray(data, ['data_alerta']);
