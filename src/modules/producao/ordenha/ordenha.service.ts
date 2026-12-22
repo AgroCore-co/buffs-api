@@ -5,7 +5,6 @@ import { CreateDadosLactacaoDto } from './dto/create-ordenha.dto';
 import { UpdateDadosLactacaoDto } from './dto/update-dados-lactacao.dto';
 import { AlertasService } from '../../alerta/alerta.service';
 import { CreateAlertaDto, NichoAlerta, PrioridadeAlerta } from '../../alerta/dto/create-alerta.dto';
-import { GeminiService } from '../../../core/gemini/gemini.service';
 import { FemeaEmLactacaoDto } from './dto/femea-em-lactacao.dto';
 import { ResumoProducaoBufalaDto } from './dto/resumo-producao-bufala.dto';
 import { formatDateFields, formatDateFieldsArray } from '../../../core/utils/date-formatter.utils';
@@ -23,7 +22,6 @@ export class OrdenhaService implements ISoftDelete {
     private readonly bufaloRepository: BufaloRepositoryDrizzle,
     private readonly cicloRepository: LactacaoRepositoryDrizzle,
     private readonly alertasService: AlertasService,
-    private readonly geminiService: GeminiService,
     private readonly customLogger: LoggerService,
   ) {}
 

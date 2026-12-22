@@ -1,4 +1,6 @@
 import { Module } from '@nestjs/common';
+import { BufaloModule } from '../rebanho/bufalo/bufalo.module';
+import { BufalosPlanilhaService } from './services/bufalos-planilha.service';
 import { HttpModule } from '@nestjs/axios';
 import { ConfigModule } from '@nestjs/config';
 
@@ -18,10 +20,11 @@ import { ScheduledIngestionJob } from './jobs/scheduled-ingestion.job';
 import { ETL_CLIENT } from './interfaces';
 
 @Module({
-  imports: [ConfigModule, HttpModule.register({}), LoggerModule, AuthModule, CacheConfigModule],
+  imports: [BufaloModule, ConfigModule, HttpModule.register({}), LoggerModule, AuthModule, CacheConfigModule],
   controllers: [DataIngestionController, DataIngestionJobController],
   providers: [
     DataIngestionService,
+    BufalosPlanilhaService,
     {
       provide: ETL_CLIENT,
       useClass: EtlHttpClient,

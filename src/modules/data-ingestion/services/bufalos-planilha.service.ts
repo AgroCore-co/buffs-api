@@ -1,0 +1,186 @@
+import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
+import { plainToInstance } from 'class-transformer';
+import { validate } from 'class-validator';
+import { and, eq, isNull } from 'drizzle-orm';
+import * as ExcelJS from 'exceljs';
+import { DatabaseService } from '../../../core/database/database.service';
+import { AuthHelperService } from '../../../core/services/auth-helper.service';
+import { bufalo, grupo, materialgenetico } from '../../../database/schema';
+import { BufaloService } from '../../rebanho/bufalo/bufalo.service';
+import { CreateBufaloDto } from '../../rebanho/bufalo/dto/create-bufalo.dto';
+import { DataIngestionValidator } from '../validators/data-ingestion.validator';
+import { MulterFile } from '../interfaces';
+import { ImportResponseDto } from '../dto';
+
+const colunas = [
+  'nome',
+  'brinco',
+  'microchip',
+  'dtNascimento',
+  'nivelMaturidade',
+  'sexo',
+  'idRaca',
+  'idGrupo',
+  'idPai',
+  'idMae',
+  'status',
+  'categoria',
+  'origem',
+  'brinco_original',
+  'registro_prov',
+  'registro_def',
+  'id_pai_semen',
+  'id_mae_ovulo',
+] as const;
+const propriedadesBanco: Record<string, string> = {
+  brinco_original: 'brincoOriginal',
+  registro_prov: 'registroProv',
+  registro_def: 'registroDef',
+  id_pai_semen: 'idPaiSemen',
+  id_mae_ovulo: 'idMaeOvulo',
+};
+
+class BrincoDuplicadoError extends Error {
+  constructor(
+    readonly brinco: string,
+    total: number,
+  ) {
+    super(`Foram detectadas ${total} ocorrências do brinco "${brinco}" entre a planilha e os cadastros da propriedade. Por gentileza, verifique.`);
+  }
+}
+
+@Injectable()
+export class BufalosPlanilhaService {
+  constructor(
+    private readonly database: DatabaseService,
+    private readonly animais: BufaloService,
+    private readonly validator: DataIngestionValidator,
+    private readonly auth: AuthHelperService,
+  ) {}
+
+  private async autorizar(propriedadeId: string, user: any) {
+    const userId = await this.auth.getUserId(user);
+    await this.validator.validatePropriedadeAccess(userId, propriedadeId);
+  }
+
+  async importar(propriedadeId: string, user: any, file: MulterFile): Promise<ImportResponseDto> {
+    await this.autorizar(propriedadeId, user);
+    this.validator.validateFile(file);
+    await this.validator.checkRateLimit(propriedadeId);
+    const workbook = new ExcelJS.Workbook();
+    try {
+      await workbook.xlsx.load(file.buffer as any);
+    } catch {
+      throw new HttpException('Planilha XLSX inválida.', HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+    const sheet = workbook.worksheets[0];
+    if (!sheet) throw new HttpException('Planilha sem conteúdo.', HttpStatus.UNPROCESSABLE_ENTITY);
+    const headers = new Map<string, number>();
+    sheet.getRow(1).eachCell((cell, index) => headers.set(String(cell.value ?? '').trim(), index));
+    if (['nome', 'brinco', 'sexo'].some((c) => !headers.has(c)))
+      throw new HttpException('Colunas obrigatórias: nome, brinco e sexo.', HttpStatus.UNPROCESSABLE_ENTITY);
+    const existentes = await this.database.db.query.bufalo.findMany({
+      where: and(eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)),
+      columns: { brinco: true },
+    });
+    const brincos = new Set(existentes.map((a) => a.brinco?.trim().toLocaleLowerCase()).filter(Boolean));
+    // Conta ocorrências existentes e linhas da planilha antes de iniciar as gravações.
+    const ocorrencias = new Map<string, number>();
+    const contar = (valor: unknown) => {
+      if (valor == null || typeof valor === 'object') return;
+      const chave = String(valor).trim().toLocaleLowerCase();
+      if (chave) ocorrencias.set(chave, (ocorrencias.get(chave) ?? 0) + 1);
+    };
+    existentes.forEach((animal) => contar(animal.brinco));
+    const colunaBrinco = headers.get('brinco')!;
+    for (let linha = 2; linha <= sheet.rowCount; linha++) contar(sheet.getRow(linha).getCell(colunaBrinco).value);
+    const resultado: ImportResponseDto = { totalRows: 0, imported: 0, skipped: 0, errors: [], warnings: [] };
+    for (let n = 2; n <= sheet.rowCount; n++) {
+      const row = sheet.getRow(n);
+      if (!row.hasValues) continue;
+      resultado.totalRows++;
+      try {
+        const dados: Record<string, unknown> = { idPropriedade: propriedadeId };
+        for (const coluna of colunas) {
+          const idx = headers.get(coluna);
+          if (!idx) continue;
+          const valor = row.getCell(idx).value;
+          if (valor === null || valor === undefined || valor === '') continue;
+          if (typeof valor === 'object' && !(valor instanceof Date)) throw new Error(`Valor inválido na coluna ${coluna}.`);
+          if (coluna === 'status') {
+            const texto = String(valor).toLowerCase().trim();
+            if (!['true', 'false', '1', '0'].includes(texto)) throw new Error('Status deve ser true ou false.');
+            dados[coluna] = texto === 'true' || texto === '1';
+          } else dados[coluna] = valor instanceof Date ? valor : String(valor).trim();
+        }
+        const brinco = String(dados.brinco ?? '').trim();
+        if (!brinco) throw new Error('Brinco é obrigatório.');
+        const chave = brinco.toLocaleLowerCase();
+        if (brincos.has(chave)) throw new BrincoDuplicadoError(brinco, ocorrencias.get(chave) ?? 2);
+        brincos.add(chave);
+        const dto = plainToInstance(CreateBufaloDto, dados);
+        const erros = await validate(dto);
+        if (erros.length) throw new Error(erros.flatMap((e) => Object.values(e.constraints ?? {})).join('; '));
+        if (
+          dto.idGrupo &&
+          !(await this.database.db.query.grupo.findFirst({
+            where: and(eq(grupo.idGrupo, dto.idGrupo), eq(grupo.idPropriedade, propriedadeId), isNull(grupo.deletedAt)),
+          }))
+        )
+          throw new Error('idGrupo não pertence à propriedade.');
+        for (const [campo, id] of [
+          ['idPai', dto.idPai],
+          ['idMae', dto.idMae],
+        ] as const) {
+          if (
+            id &&
+            !(await this.database.db.query.bufalo.findFirst({
+              where: and(eq(bufalo.idBufalo, id), eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)),
+            }))
+          )
+            throw new Error(`${campo} não pertence à propriedade.`);
+        }
+        for (const [campo, id] of [
+          ['id_pai_semen', dto.id_pai_semen],
+          ['id_mae_ovulo', dto.id_mae_ovulo],
+        ] as const) {
+          if (
+            id &&
+            !(await this.database.db.query.materialgenetico.findFirst({
+              where: and(eq(materialgenetico.idMaterial, id), eq(materialgenetico.idPropriedade, propriedadeId), isNull(materialgenetico.deletedAt)),
+            }))
+          )
+            throw new Error(`${campo} não pertence à propriedade.`);
+        }
+        try {
+          await this.animais.create(dto, user);
+        } catch {
+          throw new Error('Não foi possível cadastrar o búfalo; confira os dados e referências.');
+        }
+        resultado.imported++;
+      } catch (error) {
+        resultado.skipped++;
+        resultado.errors.push({
+          row: n,
+          field: error instanceof BrincoDuplicadoError ? 'brinco' : '',
+          value: error instanceof BrincoDuplicadoError ? error.brinco : '',
+          message: error instanceof Error ? error.message : 'Erro ao importar linha.',
+        });
+      }
+    }
+    return resultado;
+  }
+
+  async exportar(propriedadeId: string, user: any): Promise<Buffer> {
+    await this.autorizar(propriedadeId, user);
+    const animais = await this.database.db.query.bufalo.findMany({ where: and(eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)) });
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Búfalos');
+    sheet.addRow([...colunas]);
+    for (const animal of animais) {
+      const registro = animal as unknown as Record<string, any>;
+      sheet.addRow(colunas.map((c) => registro[propriedadesBanco[c] ?? c] ?? null));
+    }
+    return Buffer.from(await workbook.xlsx.writeBuffer());
+  }
+}

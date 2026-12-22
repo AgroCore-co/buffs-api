@@ -23,6 +23,7 @@ import { User } from '../../auth/decorators/user.decorator';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 
+import { BufalosPlanilhaService } from '../services/bufalos-planilha.service';
 import { DataIngestionService } from '../services/data-ingestion.service';
 import { DataIngestionMapper } from '../mappers/data-ingestion.mapper';
 import { ExportQueryDto, ImportResponseDto, JobStatusResponseDto } from '../dto';
@@ -35,9 +36,29 @@ import { MulterFile } from '../interfaces';
 export class DataIngestionController {
   constructor(
     private readonly service: DataIngestionService,
+    private readonly planilhaBufalos: BufalosPlanilhaService,
     private readonly mapper: DataIngestionMapper,
     private readonly logger: LoggerService,
   ) {}
+
+  @Post('bufalos')
+  @HttpCode(HttpStatus.OK)
+  @UseInterceptors(FileInterceptor('file'))
+  @ApiConsumes('multipart/form-data')
+  @ApiOperation({ summary: 'Importar cadastro de búfalos em XLSX' })
+  @ApiBody({ schema: { type: 'object', required: ['file'], properties: { file: { type: 'string', format: 'binary' } } } })
+  @ApiResponse({ status: 200, type: ImportResponseDto })
+  async importBufalos(@Param('propriedadeId', ParseUUIDPipe) propriedadeId: string, @UploadedFile() file: MulterFile, @User() user: any): Promise<ImportResponseDto> {
+    return this.planilhaBufalos.importar(propriedadeId, user, file);
+  }
+
+  @Get('bufalos/export')
+  @ApiOperation({ summary: 'Exportar cadastro de búfalos em XLSX' })
+  async exportBufalos(@Param('propriedadeId', ParseUUIDPipe) propriedadeId: string, @User() user: any, @Res() res: Response): Promise<void> {
+    const buffer = await this.planilhaBufalos.exportar(propriedadeId, user);
+    res.set({ 'Content-Type': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'Content-Disposition': 'attachment; filename="bufalos.xlsx"', 'Content-Length': buffer.length });
+    res.end(buffer);
+  }
 
   // ── Leite ────────────────────────────────────────────────
 

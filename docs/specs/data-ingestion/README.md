@@ -18,3 +18,5 @@ Escopo coberto:
 - Validacoes de arquivo, controle de acesso por propriedade, rate limit e limpeza de uploads temporarios.
 - Contratos DTO/interface de request e response para processamento e status de jobs.
 - Integracao externa com servico ETL e integracao interna com recursos compartilhados do Core.
+
+- [Planilha de búfalos](06-planilha-bufalos.md)

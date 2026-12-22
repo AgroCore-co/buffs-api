@@ -72,7 +72,7 @@
 ## ALERTA-DTO-004 - Prioridade e opcional e limitada ao enum BAIXA/MEDIA/ALTA
 
 - Contexto de negocio:
-  Alguns fluxos deixam prioridade para classificacao posterior por IA.
+  A prioridade pode ser definida pelo produtor ou assumir MEDIA como padrão.
 
 - Regra principal:
   Quando informada, prioridade deve respeitar enum PrioridadeAlerta.

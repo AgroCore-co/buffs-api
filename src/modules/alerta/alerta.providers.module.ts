@@ -1,8 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { GeminiModule } from 'src/core/gemini/gemini.module';
 import { DatabaseModule } from 'src/core/database/database.module';
-import { RabbitMQModule } from 'src/core/rabbitmq/rabbitmq.module';
 import { CoreModule } from 'src/core/core.module';
 import { AlertasService } from './alerta.service';
 import { AlertaRepositoryDrizzle } from './repositories/alerta.repository.drizzle';
@@ -18,7 +16,7 @@ import { AlertaClinicoService } from './services/alerta-clinico.service';
 import { AlertasVerificacaoService } from './services/alertas-verificacao.service';
 
 @Module({
-  imports: [CoreModule, GeminiModule, DatabaseModule, RabbitMQModule, ConfigModule],
+  imports: [CoreModule, DatabaseModule, ConfigModule],
   providers: [
     AlertasService,
     AlertaRepositoryDrizzle,

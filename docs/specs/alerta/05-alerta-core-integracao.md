@@ -1,29 +1,8 @@
 # ALERTA - Integracao com Core
 
-## ALERTA-CORE-001 - Modulo integra infraestrutura compartilhada via modulo de providers
+## ALERTA-CORE-001 - Providers de alertas
 
-- Contexto de negocio:
-  O dominio de alertas depende de acesso transacional ao banco, publicacao de eventos e classificacao por IA.
-
-- Regra principal:
-  AlertasProvidersModule deve importar DatabaseModule, RabbitMQModule e GeminiModule, sendo reutilizado pelo modulo HTTP e pelo modulo de consumer.
-
-- Excecoes:
-  ConfigModule tambem e importado no providers module para parametros de ambiente.
-
-- Erros esperados:
-  Falha de DI quando modulo de infraestrutura nao estiver registrado.
-
-- Criterio de aceite:
-  AlertasProvidersModule importa CoreModule, GeminiModule, DatabaseModule, RabbitMQModule e ConfigModule; AlertasModule e AlertsConsumerModule importam AlertasProvidersModule.
-
-- Rastreabilidade para codigo e testes:
-  src/modules/alerta/alerta.providers.module.ts
-  src/modules/alerta/alerta.module.ts
-  src/modules/alerta/consumers/alerts-consumer.module.ts
-
-- Status:
-  implementada
+AlertasProvidersModule fornece os serviços e repositórios de alertas ao módulo HTTP e utiliza o módulo de banco e serviços compartilhados.
 
 ## ALERTA-CORE-002 - Persistencia usa padrao Drizzle via DatabaseService
 
@@ -78,55 +57,13 @@
 - Status:
   implementada
 
-## ALERTA-CORE-004 - Contrato de mensageria do Core e reutilizado para evento de alerta criado
+## ALERTA-CORE-004 - Mensageria
 
-- Contexto de negocio:
-  Producer e consumer precisam de pattern unico para evitar desacoplamento quebrado.
+A criação de alertas não publica mensagens nem depende do RabbitMQ.
 
-- Regra principal:
-  O producer deve usar token RABBITMQ_SERVICE e pattern RabbitMQPatterns.ALERTA_CRIADO.
+## ALERTA-CORE-005 - Prioridade
 
-- Excecoes:
-  Sem excecoes.
-
-- Erros esperados:
-  Indisponibilidade de broker gera warning e degrade assicrono de classificacao.
-
-- Criterio de aceite:
-  AlertasService injeta @Inject(RABBITMQ_SERVICE) ClientProxy e chama emit com RabbitMQPatterns.ALERTA_CRIADO.
-
-- Rastreabilidade para codigo e testes:
-  src/modules/alerta/alerta.service.ts
-  src/core/rabbitmq/rabbitmq.constants.ts
-  src/core/rabbitmq/rabbitmq.module.ts
-
-- Status:
-  implementada
-
-## ALERTA-CORE-005 - GeminiService do Core classifica prioridade no consumidor de fila
-
-- Contexto de negocio:
-  Priorizacao automatica reduz tempo de triagem humana em cenarios com muitos alertas.
-
-- Regra principal:
-  Consumer deve chamar geminiService.classificarPrioridadeOcorrencia e persistir retorno.
-
-- Excecoes:
-  Timeout/falha de IA aciona nack e envio para fluxo de falha do broker.
-
-- Erros esperados:
-  Alertas podem ficar sem prioridade enquanto nao houver reprocessamento.
-
-- Criterio de aceite:
-  AlertasConsumer injeta GeminiService e chama AlertasService.atualizarPrioridade apos classificacao.
-
-- Rastreabilidade para codigo e testes:
-  src/modules/alerta/consumers/alertas.consumer.ts
-  src/core/gemini/gemini.service.ts
-  src/modules/alerta/alerta.service.ts
-
-- Status:
-  implementada
+A prioridade é definida por código antes da persistência; o módulo não usa Gemini.
 
 ## ALERTA-CORE-006 - Alertas verificam acesso sem cache HTTP
 
@@ -211,7 +148,7 @@
   Modulo deveria centralizar logs no LoggerService do Core.
 
 - Excecoes:
-  Implementacao atual usa Logger nativo do Nest em controller/service/scheduler/consumers.
+  Implementacao atual usa Logger nativo do Nest em controller/service/scheduler.
 
 - Erros esperados:
   Nao aplicavel.
@@ -222,7 +159,6 @@
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.service.ts
   src/modules/alerta/alerta.scheduler.ts
-  src/modules/alerta/consumers/alertas.consumer.ts
   src/core/logger/logger.service.ts
 
 - Status:

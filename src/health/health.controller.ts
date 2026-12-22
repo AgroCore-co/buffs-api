@@ -1,12 +1,10 @@
 import { Controller, Get, UseGuards } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../modules/auth/guards/auth.guard';
-import { RabbitMQHealthIndicator } from './rabbitmq-health.indicator';
 
 @ApiTags('Health')
 @Controller('health')
 export class HealthController {
-  constructor(private readonly rabbitMQHealth: RabbitMQHealthIndicator) {}
   @Get()
   @ApiOperation({ summary: 'Health check endpoint' })
   @ApiResponse({
@@ -50,10 +48,9 @@ export class HealthController {
   })
   async checkDetailed() {
     const memoryUsage = process.memoryUsage();
-    const rabbitMQ = await this.rabbitMQHealth.check();
 
     return {
-      status: rabbitMQ.status === 'down' ? 'degraded' : 'ok',
+      status: 'ok',
       timestamp: new Date().toISOString(),
       service: 'BUFFS API',
       version: '1.0.0',
@@ -62,12 +59,6 @@ export class HealthController {
       services: {
         api: 'running',
         database: 'supabase_configured',
-        gemini: process.env.GEMINI_API_KEY ? 'configured' : 'not_configured',
-        rabbitmq: {
-          status: rabbitMQ.status,
-          connected: rabbitMQ.connected,
-          message: rabbitMQ.message,
-        },
       },
       system: {
         nodeVersion: process.version,

@@ -6,7 +6,7 @@
   O sistema de alertas precisa cobrir sinais clinicos, agenda sanitaria, ciclo reprodutivo, manejo pre-parto e oscilacoes de producao.
 
 - Regra principal:
-  AlertasProvidersModule deve registrar servicos de dominio para CLINICO, SANITARIO, REPRODUCAO, MANEJO e PRODUCAO, exportando-os para o modulo HTTP e para o modulo de consumer.
+  AlertasProvidersModule deve registrar servicos de dominio para CLINICO, SANITARIO, REPRODUCAO, MANEJO e PRODUCAO, exportando-os para o modulo HTTP.
 
 - Excecoes:
   Sem excecoes.
@@ -15,12 +15,11 @@
   Falha de DI se algum servico de nicho nao for provido no modulo de providers.
 
 - Criterio de aceite:
-  AlertasProvidersModule expoe AlertaClinicoService, AlertaSanitarioService, AlertaReproducaoService, AlertaManejoService e AlertaProducaoService, e os modulos AlertasModule/AlertsConsumerModule importam esse modulo.
+  AlertasProvidersModule expoe AlertaClinicoService, AlertaSanitarioService, AlertaReproducaoService, AlertaManejoService e AlertaProducaoService, e AlertasModule importa esse modulo.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.providers.module.ts
   src/modules/alerta/alerta.module.ts
-  src/modules/alerta/consumers/alerts-consumer.module.ts
 
 - Status:
   implementada
@@ -154,7 +153,7 @@
   Regras de alerta afetam acao diaria da fazenda e precisam regressao automatizada para evitar drift funcional.
 
 - Regra principal:
-  O modulo deveria ter testes unitarios/e2e proprios para idempotencia, scheduler e consumer.
+  O modulo deveria ter testes unitarios/e2e proprios para idempotencia e scheduler.
 
 - Excecoes:
   Sem excecoes.

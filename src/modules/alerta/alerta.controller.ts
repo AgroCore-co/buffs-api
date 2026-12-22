@@ -48,12 +48,12 @@ export class AlertasController {
   // já que a maioria dos alertas será criada pelos serviços.
   @Post()
   @ApiOperation({
-    summary: 'Cria um novo alerta com classificação automática de prioridade',
+    summary: 'Cria um novo alerta',
     description: `
-      Cria um alerta que pode ser classificado automaticamente usando IA (Gemini).
+      Cria um alerta com prioridade informada ou MEDIA por padrão.
       
       **Funcionalidades:**
-      -  **Classificação automática de prioridade**: Se fornecido texto de ocorrência clínica, a IA analisará e definirá a prioridade (BAIXA, MEDIA, ALTA)
+      -  **Prioridade**: Usa a prioridade informada ou MEDIA por padrão
       -  **Criação manual**: Também permite criação manual com prioridade pré-definida
       
       **Classificação IA - Critérios:**
@@ -64,7 +64,7 @@ export class AlertasController {
   })
   @ApiResponse({
     status: 201,
-    description: 'Alerta criado com sucesso. Prioridade pode ter sido classificada automaticamente pela IA.',
+    description: 'Alerta criado com sucesso.',
   })
   @ApiResponse({
     status: 400,
@@ -104,7 +104,7 @@ export class AlertasController {
   @ApiQuery({
     name: 'prioridade',
     required: false,
-    description: 'Filtra pela prioridade do alerta (classificada pela IA ou manual)',
+    description: 'Filtra pela prioridade do alerta',
     enum: PrioridadeAlerta,
   })
   @ApiQuery({
@@ -125,7 +125,7 @@ export class AlertasController {
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({
     status: 200,
-    description: 'Lista de alertas retornada com paginação. Prioridades podem ter sido classificadas pela IA Gemini.',
+    description: 'Lista de alertas retornada com paginação.',
   })
   async findAll(
     @Query('tipo') tipo?: string,
@@ -268,7 +268,7 @@ export class AlertasController {
   @Get(':id')
   @ApiOperation({
     summary: 'Busca alerta específico com detalhes completos',
-    description: 'Retorna informações detalhadas de um alerta, incluindo se a prioridade foi classificada por IA.',
+    description: 'Retorna informações detalhadas de um alerta.',
   })
   @ApiParam({ name: 'id', description: 'ID único do alerta', type: String })
   @ApiResponse({

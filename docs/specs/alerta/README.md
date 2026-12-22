@@ -13,8 +13,8 @@ Documentos:
 
 Escopo coberto:
 
-- Arquitetura do modulo, nichos de negocio e fronteiras entre controller, service, scheduler, consumer e repositories.
+- Arquitetura do modulo, nichos de negocio e fronteiras entre controller, service, scheduler e repositories.
 - Regras de criacao, idempotencia, listagem paginada e ciclo de visualizacao/remocao de alertas.
 - Verificacoes automaticas por propriedade para os nichos clinico, sanitario, reproducao, manejo e producao.
-- Classificacao de prioridade orientada por IA via RabbitMQ + Gemini.
+- Prioridade definida por regras de código na criação, sem IA ou fila.
 - Contratos de entrada (DTOs), validacoes e pontos de integracao com o Core (auth, database, cache, paginacao, utilitarios e mensageria).

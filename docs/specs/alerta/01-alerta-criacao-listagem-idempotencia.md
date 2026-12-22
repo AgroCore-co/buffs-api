@@ -1,29 +1,8 @@
 # ALERTA - Criacao, Listagem e Idempotencia
 
-## ALERTA-SVC-001 - Criacao persiste no banco e publica evento para mensageria
+## ALERTA-SVC-001 - Criação síncrona
 
-- Contexto de negocio:
-  Alertas novos precisam entrar no banco imediatamente e disparar processamento assincrono de notificacao/classificacao.
-
-- Regra principal:
-  AlertasService.create deve inserir o alerta e emitir RabbitMQPatterns.ALERTA_CRIADO com payload do evento.
-
-- Excecoes:
-  Se RabbitMQ estiver indisponivel, o alerta continua salvo no banco e apenas o publish falha com warning.
-
-- Erros esperados:
-  500 quando a persistencia falha; sem erro bloqueante quando apenas a fila falha.
-
-- Criterio de aceite:
-  O service cria via AlertaRepositoryDrizzle e chama rmqClient.emit(...).subscribe(...).
-
-- Rastreabilidade para codigo e testes:
-  src/modules/alerta/alerta.service.ts
-  src/modules/alerta/interfaces/alerta-criado-payload.interface.ts
-  src/core/rabbitmq/rabbitmq.constants.ts
-
-- Status:
-  implementada
+O serviço persiste o alerta com a prioridade informada, ou MEDIA quando omitida, sem publicar evento de classificação. Falhas de persistência retornam erro. Referência: `src/modules/alerta/alerta.service.ts`.
 
 ## ALERTA-SVC-002 - Duplicidade e controlada por chave de origem do evento
 
@@ -195,26 +174,6 @@
 - Status:
   implementada
 
-## ALERTA-SVC-009 - Classificacao automatica de prioridade e eventual, nao transacional
+## ALERTA-SVC-009 - Prioridade definida na criação
 
-- Contexto de negocio:
-  A API comunica classificacao por IA, mas a priorizacao depende de processamento assincrono na fila.
-
-- Regra principal:
-  Quando prioridade nao vem no create, o alerta pode ser criado sem prioridade e ser atualizado posteriormente pelo consumer.
-
-- Excecoes:
-  Se RabbitMQ ou consumer falharem, o alerta pode permanecer sem prioridade classificada.
-
-- Erros esperados:
-  Nao aplicavel (degradacao funcional sem erro bloqueante no create).
-
-- Criterio de aceite:
-  create persiste alerta antes do consumo IA e apenas registra warning em indisponibilidade de fila.
-
-- Rastreabilidade para codigo e testes:
-  src/modules/alerta/alerta.service.ts
-  src/modules/alerta/consumers/alertas.consumer.ts
-
-- Status:
-  parcial
+A prioridade é gravada junto com o alerta. Regras específicas nos serviços de domínio continuam determinando prioridades quando aplicável; na ausência delas, o padrão é MEDIA.

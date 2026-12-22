@@ -114,7 +114,6 @@ services:
     env_file:
       - ../.env
     environment:
-      RABBITMQ_URL: amqp://admin:admin@rabbitmq:5672
       NODE_ENV: production
       IA_API_URL: http://buffs-ia:8000
       ETL_BASE_URL: http://buffs-etl-worker:8081
@@ -125,8 +124,6 @@ services:
         limits:
           memory: 350m
     depends_on:
-      rabbitmq:
-        condition: service_healthy
       buffs-etl-worker:
         condition: service_healthy
       buffs-ia:

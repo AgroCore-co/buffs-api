@@ -4,7 +4,6 @@ import { OrdenhaController } from './ordenha.controller';
 import { LoggerModule } from '../../../core/logger/logger.module';
 import { AuthModule } from '../../auth/auth.module';
 import { AlertasModule } from '../../alerta/alerta.module';
-import { GeminiModule } from '../../../core/gemini/gemini.module';
 import { DatabaseModule } from '../../../core/database/database.module';
 import { RebanhoModule } from '../../rebanho/rebanho.module';
 import { UsuarioModule } from '../../usuario/usuario.module';
@@ -17,7 +16,6 @@ import { OrdenhaRepositoryDrizzle } from './repositories';
     LoggerModule,
     AuthModule,
     AlertasModule,
-    GeminiModule,
     DatabaseModule,
     RebanhoModule,
     UsuarioModule,

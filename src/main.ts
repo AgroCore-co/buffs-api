@@ -1,38 +1,13 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { AppConsumerModule } from './app.consumer.module';
 import { SwaggerModule, DocumentBuilder } from '@nestjs/swagger';
 import { ValidationPipe } from '@nestjs/common';
-import { MicroserviceOptions, Transport } from '@nestjs/microservices';
-import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
-import { RabbitMQQueues, DLX_EXCHANGE, RABBITMQ_DEFAULT_URL } from './core/rabbitmq/rabbitmq.constants';
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule, {
     logger: process.env.NODE_ENV === 'production' ? ['error', 'warn'] : ['log', 'debug', 'error', 'verbose', 'warn'],
   });
-
-  // ── RabbitMQ Consumer em contexto isolado ──────────────────────────
-  const configService = app.get(ConfigService);
-  const rabbitmqUrl = configService.get<string>('RABBITMQ_URL', RABBITMQ_DEFAULT_URL);
-
-  const alertsConsumer = await NestFactory.createMicroservice<MicroserviceOptions>(AppConsumerModule, {
-    transport: Transport.RMQ,
-    options: {
-      urls: [rabbitmqUrl],
-      queue: RabbitMQQueues.ALERTS,
-      queueOptions: {
-        durable: true,
-        arguments: {
-          'x-dead-letter-exchange': DLX_EXCHANGE,
-        },
-      },
-      noAck: false, // ack/nack manual para controle de resiliência
-      prefetchCount: 1,
-    },
-  });
-  // ───────────────────────────────────────────────────────────────────
 
   app.use(
     helmet({
@@ -109,7 +84,7 @@ Authorization: Bearer <access_token>
 
 - Padrao de soft delete em varios subdominios com endpoint de restore quando suportado.
 
-- Processamento assincrono de alertas via RabbitMQ (ack/nack manual, DLX/DLQ).
+- Alertas registrados com prioridades definidas por regras de código.
 
 ---
 
@@ -186,9 +161,9 @@ Authorization: Bearer <access_token>
 
 - Health check em \`/health\`.
 
-- Ambiente hibrido HTTP + RabbitMQ consumer para processamento de alertas.
+- Alertas disponíveis por API HTTP e verificações agendadas.
 
-**Stack:** NestJS + PostgreSQL + Supabase Auth + Drizzle ORM + RabbitMQ
+**Stack:** NestJS + PostgreSQL + Supabase Auth + Drizzle ORM
   `;
 
   const config = new DocumentBuilder()
@@ -260,7 +235,6 @@ Authorization: Bearer <access_token>
   app.enableShutdownHooks();
 
   // Inicia consumer isolado e, em seguida, servidor HTTP
-  await alertsConsumer.listen();
 
   const port = process.env.PORT ?? 3001;
   await app.listen(port, '0.0.0.0');
@@ -268,7 +242,6 @@ Authorization: Bearer <access_token>
   console.log(` API rodando em: http://0.0.0.0:${port}`);
   console.log(` Documentação Swagger: http://localhost:${port}/api`);
   console.log(` Ambiente: ${process.env.NODE_ENV ?? 'development'}`);
-  console.log(` RabbitMQ consumer ativo na queue: ${RabbitMQQueues.ALERTS}`);
 }
 bootstrap().catch((error) => {
   console.error('Erro ao iniciar a aplicação', error);

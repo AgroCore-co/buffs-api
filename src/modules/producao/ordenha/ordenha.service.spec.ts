@@ -3,7 +3,6 @@ import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { AlertasService } from '../../alerta/alerta.service';
-import { GeminiService } from '../../../core/gemini/gemini.service';
 import { BufaloRepositoryDrizzle } from '../../rebanho/bufalo/repositories/bufalo.repository.drizzle';
 import { LactacaoRepositoryDrizzle } from '../lactacao/repositories';
 import { OrdenhaRepositoryDrizzle } from './repositories';
@@ -30,7 +29,6 @@ describe('OrdenhaService', () => {
     const bufaloRepo = {} as BufaloRepositoryDrizzle;
     const cicloRepo = {} as LactacaoRepositoryDrizzle;
     const alertasService = {} as AlertasService;
-    const geminiService = {} as GeminiService;
 
     const logger = {
       log: jest.fn(),
@@ -38,7 +36,7 @@ describe('OrdenhaService', () => {
       logError: jest.fn(),
     } as unknown as LoggerService;
 
-    service = new OrdenhaService(repository, authHelper, bufaloRepo, cicloRepo, alertasService, geminiService, logger);
+    service = new OrdenhaService(repository, authHelper, bufaloRepo, cicloRepo, alertasService, logger);
 
     authHelper.getUserId.mockResolvedValue('user-ordenha');
     authHelper.validatePropriedadeAccess.mockResolvedValue();
@@ -96,7 +94,7 @@ describe('OrdenhaService', () => {
     const animais = { findActiveByIdsWithDetails: jest.fn<any>().mockResolvedValue([{ idBufalo: 'macho', sexo: 'M' }]) };
     (repository as any).obterEstatisticasPorCiclos = jest.fn<any>().mockResolvedValue(new Map());
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn() };
-    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, {} as any, logger as any);
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
 
     await expect(sut.findFemeasEmLactacao('prop-1', {})).resolves.toEqual([]);
   });
@@ -111,7 +109,7 @@ describe('OrdenhaService', () => {
     const animais = { findById: jest.fn<any>().mockResolvedValue({ idBufalo: idBufala }) };
     (repository as any).criar = jest.fn<any>().mockResolvedValue({ idLact: 'nova', idCicloLactacao: idCiclo });
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn(), logApiRequest: jest.fn() };
-    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, {} as any, logger as any);
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
     const controller = new OrdenhaController(sut, logger as any);
     await expect(controller.create(dto, {})).resolves.toMatchObject({ idCicloLactacao: idCiclo });
     expect(repository.criar).toHaveBeenCalledWith(expect.objectContaining({ idCicloLactacao: idCiclo }), 'user-ordenha');

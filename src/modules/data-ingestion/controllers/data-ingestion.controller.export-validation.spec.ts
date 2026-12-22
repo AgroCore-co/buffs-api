@@ -10,6 +10,7 @@ import { RolesGuard } from '../../auth/guards/roles.guard';
 import { DataIngestionController } from './data-ingestion.controller';
 import { DataIngestionMapper } from '../mappers/data-ingestion.mapper';
 import { DataIngestionService } from '../services/data-ingestion.service';
+import { BufalosPlanilhaService } from '../services/bufalos-planilha.service';
 
 @Injectable()
 class TestAuthGuard implements CanActivate {
@@ -50,7 +51,7 @@ describe('DataIngestionController - Export Validation', () => {
   beforeAll(async () => {
     const moduleBuilder = Test.createTestingModule({
       controllers: [DataIngestionController],
-      providers: [DataIngestionMapper, { provide: DataIngestionService, useValue: serviceMock }, { provide: LoggerService, useValue: loggerMock }],
+      providers: [{ provide: BufalosPlanilhaService, useValue: {} }, DataIngestionMapper, { provide: DataIngestionService, useValue: serviceMock }, { provide: LoggerService, useValue: loggerMock }],
     });
 
     moduleBuilder.overrideGuard(SupabaseAuthGuard).useClass(TestAuthGuard);

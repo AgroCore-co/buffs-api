@@ -59,7 +59,7 @@ export class CreateAlertaDto {
 
   @ApiProperty({
     description:
-      'Descrição clínica detalhada para classificação automática de prioridade pela IA. Se fornecida e prioridade não for especificada, a IA analisará e definirá automaticamente.',
+      'Campo legado aceito por compatibilidade; não é usado para classificar prioridade.',
     required: false,
     example: 'Animal apresentando febre alta de 40°C, dificuldade respiratória moderada, perda de apetite há 3 dias, e secreção nasal purulenta.',
   })

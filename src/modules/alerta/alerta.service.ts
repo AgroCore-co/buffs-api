@@ -1,14 +1,10 @@
-import { Injectable, Inject, InternalServerErrorException, NotFoundException, Logger } from '@nestjs/common';
-import { ClientProxy } from '@nestjs/microservices';
-import { GeminiService } from 'src/core/gemini/gemini.service';
+import { Injectable, InternalServerErrorException, NotFoundException, Logger } from '@nestjs/common';
 import { CreateAlertaDto, PrioridadeAlerta } from './dto/create-alerta.dto';
 import { PaginationDto } from '../../core/dto/pagination.dto';
 import { PaginatedResponse } from '../../core/dto/pagination.dto';
 import { createPaginatedResponse, calculatePaginationParams } from '../../core/utils/pagination.utils';
 import { formatDateFields, formatDateFieldsArray } from '../../core/utils/date-formatter.utils';
 import { AlertaRepositoryDrizzle } from './repositories/alerta.repository.drizzle';
-import { RABBITMQ_SERVICE, RabbitMQPatterns } from 'src/core/rabbitmq/rabbitmq.constants';
-import { AlertaCriadoPayload } from './interfaces/alerta-criado-payload.interface';
 import { getErrorMessage } from 'src/core/utils/error.utils';
 
 interface AlertaFilter {
@@ -83,22 +79,17 @@ export class AlertasService {
 
   constructor(
     private readonly alertaRepo: AlertaRepositoryDrizzle,
-    private readonly geminiService: GeminiService,
-    @Inject(RABBITMQ_SERVICE) private readonly rmqClient: ClientProxy,
   ) {}
 
   /**
    * Cria um novo alerta no banco de dados.
-   * Se prioridade NÃO estiver definida, usa IA do Gemini para classificar
-   * automaticamente baseado no motivo + observacao do alerta.
+   * Se a prioridade não for informada, utiliza MEDIA.
    *
    * @param createAlertaDto - Os dados para a criação do novo alerta.
    * @returns O objeto do alerta recém-criado.
    */
   async create(createAlertaDto: CreateAlertaDto) {
     try {
-      const prioridadeFoiInformada = createAlertaDto.prioridade !== undefined;
-
       const alertaDtoComPrioridade: CreateAlertaDto = {
         ...createAlertaDto,
         prioridade: createAlertaDto.prioridade ?? PrioridadeAlerta.MEDIA,
@@ -112,30 +103,6 @@ export class AlertasService {
       if (error || !data) {
         this.logger.error(`Erro ao criar alerta: ${getErrorMessage(error)}`);
         throw new InternalServerErrorException(`Falha ao criar o alerta: ${getErrorMessage(error)}`);
-      }
-
-      // Publica evento no RabbitMQ — o consumer cuida de notificação + IA
-      try {
-        const payload: AlertaCriadoPayload = {
-          id_alerta: data.idAlerta,
-          nicho: data.nicho,
-          // Se a prioridade não veio na requisição, deixa o payload sem prioridade
-          // para o consumer executar classificação assíncrona com IA.
-          prioridade: prioridadeFoiInformada ? data.prioridade : undefined,
-          titulo: data.motivo ?? 'Alerta',
-          descricao: data.observacao,
-          texto_ocorrencia_clinica: texto_ocorrencia_clinica ?? undefined,
-          data_ocorrencia: data.dataAlerta,
-          animal_id: data.animalId,
-          id_propriedade: data.idPropriedade,
-          grupo: data.grupo,
-        };
-
-        this.rmqClient.emit(RabbitMQPatterns.ALERTA_CRIADO, payload).subscribe({
-          error: (err: unknown) => this.logger.warn(`RabbitMQ indisponível. Alerta ${data.idAlerta} salvo apenas no banco: ${getErrorMessage(err)}`),
-        });
-      } catch {
-        this.logger.warn(`RabbitMQ indisponível. Alerta ${data.idAlerta} salvo apenas no banco.`);
       }
 
       return formatDateFields(data, ['data_alerta']);
