@@ -6,7 +6,7 @@
   Entidades de producao dependem de referencias validas entre bufala, propriedade, ciclo, industria e usuario.
 
 - Regra principal:
-  DTOs de criacao devem validar IDs com @IsUUID('4').
+  DTOs de criacao devem validar IDs com @IsUUID('all') (UUIDs válidos sem exigir versão 4).
 
 - Excecoes:
   Sem excecoes.

@@ -5,7 +5,7 @@ import { Type } from 'class-transformer';
 export class CreateDadoZootecnicoDto {
   @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
   @IsOptional()
-  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  @IsUUID('all', { message: 'id deve ser um UUID válido' })
   id?: string;
 
   @ApiProperty({ description: 'Peso do animal em kg', example: 320.5 })

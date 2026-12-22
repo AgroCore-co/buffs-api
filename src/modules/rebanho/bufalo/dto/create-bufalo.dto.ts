@@ -57,7 +57,7 @@ export class CreateBufaloDto {
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'id deve ser um UUID v4 valido' })
+  @IsUUID('all', { message: 'id deve ser um UUID válido' })
   id?: string;
 
   @ApiProperty({ description: 'Nome de identificação do búfalo.', example: 'Valente', maxLength: 50 })
@@ -121,30 +121,30 @@ export class CreateBufaloDto {
     example: 'b8c4a72d-1234-4567-8901-234567890123',
     required: false,
   })
-  @IsUUID('4', { message: 'O idRaca deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idRaca deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idRaca?: string;
 
   @ApiProperty({ description: 'ID da propriedade onde o búfalo está localizado.', example: 'b8c4a72d-1234-4567-8901-234567890123' })
-  @IsUUID('4', { message: 'O idPropriedade deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idPropriedade deve ser um UUID válido' })
   @IsNotEmpty({ message: 'O idPropriedade é obrigatório' })
   idPropriedade: string;
 
   @ApiProperty({ description: 'ID do grupo ao qual o búfalo pertence.', example: 'b8c4a72d-1234-4567-8901-234567890123', required: false })
-  @IsUUID('4', { message: 'O idGrupo deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idGrupo deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idGrupo?: string;
 
   @ApiProperty({ description: 'ID do búfalo pai (se houver).', example: 'b8c4a72d-1234-4567-8901-234567890123', required: false })
-  @IsUUID('4', { message: 'O idPai deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idPai deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idPai?: string;
 
   @ApiProperty({ description: 'ID da búfala mãe (se houver).', example: 'b8c4a72d-1234-4567-8901-234567890123', required: false })
-  @IsUUID('4', { message: 'O idMae deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idMae deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idMae?: string;
@@ -220,7 +220,7 @@ export class CreateBufaloDto {
     example: 'b8c4a72d-1234-4567-8901-234567890123',
     required: false,
   })
-  @IsUUID('4', { message: 'O id_pai_semen deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O id_pai_semen deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   id_pai_semen?: string;
@@ -230,7 +230,7 @@ export class CreateBufaloDto {
     example: 'b8c4a72d-1234-4567-8901-234567890123',
     required: false,
   })
-  @IsUUID('4', { message: 'O id_mae_ovulo deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O id_mae_ovulo deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   id_mae_ovulo?: string;

@@ -10,7 +10,7 @@ export class PredicaoProducaoInputDto {
     description: 'ID da fêmea para predição de produção',
   })
   @IsNotEmpty({ message: 'ID da fêmea é obrigatório' })
-  @IsUUID('4', { message: 'ID da fêmea deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID da fêmea deve ser um UUID válido' })
   idFemea: string;
 }
 

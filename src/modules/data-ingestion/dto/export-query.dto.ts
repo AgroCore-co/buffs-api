@@ -12,7 +12,7 @@ export class ExportQueryDto {
     format: 'uuid',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'grupoId deve ser um UUID v4 válido' })
+  @IsUUID('all', { message: 'grupoId deve ser um UUID válido' })
   grupoId?: string;
 
   @ApiProperty({

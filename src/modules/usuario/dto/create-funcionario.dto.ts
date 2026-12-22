@@ -65,7 +65,7 @@ export class CreateFuncionarioDto extends BaseUsuarioDto {
     example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
     required: false,
   })
-  @IsUUID('4', { message: 'ID da propriedade deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID da propriedade deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idPropriedade?: string;

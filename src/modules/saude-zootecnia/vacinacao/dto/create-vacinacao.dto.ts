@@ -5,7 +5,7 @@ import { IsAfterDate, IsNotFutureDate } from '../../../../core/validators';
 
 export class CreateVacinacaoDto {
   @ApiProperty({ example: '3', description: 'ID da vacina na tabela Medicacoes' })
-  @IsUUID('4', { message: 'O idMedicacao deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idMedicacao deve ser um UUID válido' })
   @IsNotEmpty({ message: 'O idMedicacao é obrigatório' })
   idMedicacao: string;
 

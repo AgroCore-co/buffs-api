@@ -31,7 +31,7 @@ export class BaseUsuarioDto {
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
     required: false,
   })
-  @IsUUID('4', { message: 'ID do endereço deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID do endereço deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idEndereco?: string;

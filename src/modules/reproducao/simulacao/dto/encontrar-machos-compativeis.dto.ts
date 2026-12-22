@@ -5,7 +5,7 @@ import { IsUUID } from 'class-validator';
 
 export class EncontrarMachosCompativeisDto {
   @ApiProperty({ description: 'ID da búfala fêmea', example: 'b8c4a72d-1234-4567-8901-234567890123' })
-  @IsUUID('4', { message: 'O idFemea deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idFemea deve ser um UUID válido' })
   idFemea: string;
 
   @ApiProperty({

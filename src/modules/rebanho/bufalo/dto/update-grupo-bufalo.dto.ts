@@ -8,14 +8,14 @@ export class UpdateGrupoBufaloDto {
   })
   @IsArray({ message: 'Os IDs dos búfalos devem ser um array' })
   @ArrayMinSize(1, { message: 'Pelo menos um búfalo deve ser selecionado' })
-  @IsUUID('4', { each: true, message: 'Todos os IDs devem ser UUIDs válidos' })
+  @IsUUID('all', { each: true, message: 'Todos os IDs devem ser UUIDs válidos' })
   idsBufalos: string[];
 
   @ApiProperty({
     description: 'ID do novo grupo de manejo para estes animais.',
     example: 'b8c4a72d-1234-4567-8901-234567890123',
   })
-  @IsUUID('4', { message: 'O idNovoGrupo deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idNovoGrupo deve ser um UUID válido' })
   idNovoGrupo: string;
 
   @ApiProperty({

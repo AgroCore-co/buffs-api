@@ -30,7 +30,7 @@ export class CreatePropriedadeDto {
     description: 'ID do endereço da propriedade (UUID). O endereço deve ser criado previamente através do endpoint POST /enderecos',
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
   })
-  @IsUUID('4', { message: 'ID do endereço deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID do endereço deve ser um UUID válido' })
   idEndereco: string;
 
   @ApiProperty({

@@ -8,7 +8,7 @@ export class ExportFiltersDto {
     example: '123e4567-e89b-12d3-a456-426614174000',
     format: 'uuid',
   })
-  @IsUUID('4', { message: 'propriedadeId deve ser um UUID v4 válido' })
+  @IsUUID('all', { message: 'propriedadeId deve ser um UUID válido' })
   propriedadeId: string;
 
   @ApiProperty({
@@ -17,7 +17,7 @@ export class ExportFiltersDto {
     format: 'uuid',
   })
   @IsOptional()
-  @IsUUID('4', { message: 'grupoId deve ser um UUID v4 válido' })
+  @IsUUID('all', { message: 'grupoId deve ser um UUID válido' })
   grupoId?: string;
 
   @ApiProperty({

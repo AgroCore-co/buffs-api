@@ -37,7 +37,7 @@ import { ApiProperty } from '@nestjs/swagger';
  */
 export class FemeaEmLactacaoDto {
   /**
-   * Identificador único da búfala (UUID v4)
+   * Identificador único da búfala (UUID)
    * @example 'f47ac10b-58cc-4372-a567-0e02b2c3d479'
    */
   @ApiProperty({

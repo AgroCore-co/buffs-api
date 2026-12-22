@@ -62,7 +62,7 @@ export class SignUpFuncionarioDto {
     example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479',
     required: false,
   })
-  @IsUUID('4', { message: 'ID do endereço deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID do endereço deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idEndereco?: string;
@@ -72,7 +72,7 @@ export class SignUpFuncionarioDto {
     example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
     required: false,
   })
-  @IsUUID('4', { message: 'ID da propriedade deve ser um UUID válido' })
+  @IsUUID('all', { message: 'ID da propriedade deve ser um UUID válido' })
   @IsOptional()
   @Transform(({ value }) => (value === '' ? undefined : value))
   idPropriedade?: string;

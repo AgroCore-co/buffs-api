@@ -11,19 +11,19 @@ export enum PeriodoOrdenha {
 export class CreateDadosLactacaoDto {
   @ApiProperty({ required: false, description: 'UUID gerado pelo cliente (offline-first). Se omitido, o servidor gera.' })
   @IsOptional()
-  @IsUUID('4', { message: 'id deve ser um UUID v4 válido' })
+  @IsUUID('all', { message: 'id deve ser um UUID válido' })
   id?: string;
 
   @ApiProperty({ description: 'ID da búfala', example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
-  @IsUUID('4', { message: 'O idBufala deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idBufala deve ser um UUID válido' })
   idBufala: string;
 
   @ApiProperty({ description: 'ID da propriedade onde a ordenha foi realizada (UUID)', example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
-  @IsUUID('4', { message: 'O idPropriedade deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idPropriedade deve ser um UUID válido' })
   idPropriedade: string;
 
   @ApiProperty({ description: 'ID do ciclo de lactação', example: 'f47ac10b-58cc-4372-a567-0e02b2c3d479' })
-  @IsUUID('4', { message: 'O idCicloLactacao deve ser um UUID válido' })
+  @IsUUID('all', { message: 'O idCicloLactacao deve ser um UUID válido' })
   idCicloLactacao: string;
 
   @ApiProperty({ description: 'Quantidade ordenhada (L)', example: 8.75 })
