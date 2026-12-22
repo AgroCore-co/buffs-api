@@ -19,4 +19,22 @@ describe('AlertaRepositoryDrizzle - escopo das listagens', () => {
     await repo.findAll({ propriedades: [], limit: 10, offset: 0 });
     expect(dialect.sqlToQuery(findMany.mock.calls[1][0].where).sql).toContain('false');
   });
+
+  it('registra exclusão lógica e atualiza o cursor de sincronização', async () => {
+    const where = jest.fn().mockResolvedValue(undefined);
+    const set = jest.fn().mockReturnValue({ where });
+    const repo = new AlertaRepositoryDrizzle({ db: { update: () => ({ set }) } } as any, { logError: jest.fn() } as any);
+    const resultado = await repo.remove('alerta');
+    expect(resultado.error).toBeNull();
+    expect(set).toHaveBeenCalledWith(expect.objectContaining({ deletedAt: expect.anything(), updatedAt: expect.anything() }));
+  });
+
+  it('pesquisa duplicatas somente na propriedade do evento', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const repo = new AlertaRepositoryDrizzle({ db: { query: { alertas: { findMany } } } } as any, { logError: jest.fn() } as any);
+    await (repo as any).findExisting('PARTO', 'evento', undefined, 'MANEJO', 'propriedade');
+    const query = new PgDialect().sqlToQuery(findMany.mock.calls[0][0].where);
+    expect(query.params).toContain('propriedade');
+    expect(query.sql).toContain('deleted_at');
+  });
 });

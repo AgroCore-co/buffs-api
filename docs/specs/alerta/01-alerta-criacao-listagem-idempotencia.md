@@ -31,7 +31,7 @@
   Jobs diarios podem reencontrar o mesmo evento varias vezes; sem chave de origem ocorreria inundacao de alertas repetidos.
 
 - Regra principal:
-  createIfNotExists deve buscar alertas existentes por tipo_evento_origem + id_evento_origem + nicho (+ animal quando informado).
+  createIfNotExists busca alertas não removidos da mesma propriedade por tipo_evento_origem + id_evento_origem + nicho (+ animal quando informado).
 
 - Excecoes:
   Se tipo_evento_origem/id_evento_origem nao vierem, o fluxo cai para criacao direta sem deduplicacao.
@@ -58,13 +58,13 @@
   Se houver alerta existente nao visto para a chave de origem, createIfNotExists retorna o registro existente e nao cria novo.
 
 - Excecoes:
-  Sem excecoes.
+  A verificação e a criação ainda não são atômicas entre processos concorrentes.
 
 - Erros esperados:
   Nao aplicavel.
 
 - Criterio de aceite:
-  O ramo !existingAlert.visto retorna existingAlert sem chamar create.
+  Qualquer alerta existente não visto para a chave bloqueia criação, mesmo que haja alerta visto mais recente.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.service.ts
@@ -176,7 +176,7 @@
   API de exclusao deve manter semantica HTTP 204 e evitar falso positivo de remocao.
 
 - Regra principal:
-  remove deve validar alerta existente e executar delete sem retorno de objeto.
+  remove deve validar alerta existente e executar exclusão lógica sem retorno de objeto.
 
 - Excecoes:
   Sem excecoes.

@@ -97,13 +97,13 @@
 - Status:
   implementada
 
-## ALERTA-ARCH-005 - Persistencia de alerta usa delete fisico
+## ALERTA-ARCH-005 - Remocao de alerta preserva marcador para sincronizacao
 
 - Contexto de negocio:
-  O usuario pode limpar alertas ja tratados sem manter historico dentro da tabela principal.
+  O mobile precisa receber a exclusão de alertas já sincronizados.
 
 - Regra principal:
-  A remocao de alerta deve executar delete fisico apos validar existencia.
+  A remoção lógica define deletedAt e atualiza updatedAt após validar existência; a sincronização mantém acesso ao marcador.
 
 - Excecoes:
   Sem excecoes.
@@ -112,11 +112,12 @@
   404 quando o alerta nao existe; 500 em falha de banco.
 
 - Criterio de aceite:
-  AlertasService chama findOne antes de remove e o repository executa db.delete(alertas).
+  Leituras normais excluem alertas removidos; a sincronização incremental retorna seu marcador de exclusão.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.service.ts
   src/modules/alerta/repositories/alerta.repository.drizzle.ts
+  src/modules/alerta/repositories/alerta.repository.postgres.spec.ts
 
 - Status:
   implementada

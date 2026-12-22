@@ -243,6 +243,7 @@ export class AlertasService {
           idEventoOrigem,
           createAlertaDto.animal_id,
           createAlertaDto.nicho,
+          createAlertaDto.id_propriedade,
         );
 
         if (searchError) {
@@ -252,6 +253,8 @@ export class AlertasService {
 
         // Se existem alertas, pega o mais recente
         if (existingAlerts && existingAlerts.length > 0) {
+          const pendingAlert = (existingAlerts as Array<{ visto: boolean | null; idAlerta: string; createdAt: string | null }>).find((alerta) => !alerta.visto);
+          if (pendingAlert) return pendingAlert;
           const existingAlert = existingAlerts[0]; // Mais recente
 
           // Se o alerta JÁ EXISTE e NÃO foi visto, não cria duplicata
@@ -273,6 +276,7 @@ export class AlertasService {
                 idEventoOrigem,
                 createAlertaDto.animal_id,
                 dataAlerta,
+                createAlertaDto.id_propriedade,
               );
 
               if (alertaMesmaData) {

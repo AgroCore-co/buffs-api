@@ -319,12 +319,12 @@ export class AlertasController {
   @HttpCode(204)
   @ApiOperation({
     summary: 'Remove alerta do sistema',
-    description: 'Deleta permanentemente um alerta. Esta ação não pode ser desfeita.',
+    description: 'Remove logicamente um alerta e disponibiliza a exclusão para sincronização.',
   })
   @ApiParam({ name: 'id', description: 'ID único do alerta a ser deletado', type: String })
   @ApiResponse({
     status: 204,
-    description: 'Alerta deletado com sucesso.',
+    description: 'Alerta removido com sucesso.',
   })
   @ApiResponse({
     status: 404,
