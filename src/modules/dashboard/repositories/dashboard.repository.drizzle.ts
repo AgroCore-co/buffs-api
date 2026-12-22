@@ -49,10 +49,16 @@ export class DashboardRepositoryDrizzle {
    */
   async buscarBufalasLactando(id_propriedade: string) {
     try {
-      return await this.databaseService.db.query.ciclolactacao.findMany({
-        where: and(eq(ciclolactacao.idPropriedade, id_propriedade), eq(ciclolactacao.status, 'Em Lactação')),
-        columns: { idBufala: true },
-      });
+      return await this.databaseService.db.select({ idBufala: ciclolactacao.idBufala })
+        .from(ciclolactacao)
+        .innerJoin(bufalo, eq(ciclolactacao.idBufala, bufalo.idBufalo))
+        .where(and(
+          eq(ciclolactacao.idPropriedade, id_propriedade),
+          eq(bufalo.idPropriedade, id_propriedade),
+          eq(ciclolactacao.status, 'Em Lactação'),
+          eq(bufalo.sexo, 'F'), eq(bufalo.status, true),
+          isNull(bufalo.deletedAt), isNull(ciclolactacao.deletedAt),
+        ));
     } catch (error) {
       this.logger.logError(error, {
         repository: 'DashboardRepositoryDrizzle',

@@ -1,6 +1,16 @@
 import { DashboardService } from './dashboard.service';
 
 describe('DashboardService - produção mensal', () => {
+  it('conta cada búfala em lactação apenas uma vez', async () => {
+    const repo = {
+      buscarBufalosComRaca: jest.fn().mockResolvedValue([]),
+      buscarBufalasLactando: jest.fn().mockResolvedValue([{ idBufala: 'b' }, { idBufala: 'b' }]),
+      contarLotes: jest.fn().mockResolvedValue(0),
+      contarUsuarios: jest.fn().mockResolvedValue(0),
+    };
+    const service = new DashboardService(repo as any, { logError: jest.fn() } as any);
+    expect((await service.getStats('propriedade')).qtd_bufalas_lactando).toBe(1);
+  });
   it('compara janeiro ao dezembro do ano anterior e mantém série de 12 meses', async () => {
     const buscar = jest.fn().mockImplementation(async (_prop, inicio) => inicio === '2024-12-01'
       ? [{ dtOrdenha: '2024-12-31T12:00:00Z', qtOrdenha: '100', idBufala: 'b' }]

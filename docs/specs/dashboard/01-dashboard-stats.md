@@ -70,3 +70,29 @@
 
 - Status:
   implementada
+
+## DASH-STATS-004 - Contagem de búfalas em lactação
+
+- Contexto de negocio:
+  A quantidade de búfalas lactantes deve representar animais, não registros de ciclo.
+
+- Regra principal:
+  Contar uma vez cada fêmea ativa e não removida da propriedade com ciclo ativo e não removido na mesma propriedade.
+
+- Excecoes:
+  Ciclos duplicados ou sem animal válido não aumentam o indicador.
+
+- Erros esperados:
+  InternalServerErrorException em falha de consulta.
+
+- Criterio de aceite:
+  A consulta filtra animal e ciclo por propriedade e estado; IDs repetidos são contados uma única vez.
+
+- Rastreabilidade para codigo e testes:
+  src/modules/dashboard/dashboard.service.ts
+  src/modules/dashboard/dashboard.service.spec.ts
+  src/modules/dashboard/repositories/dashboard.repository.drizzle.ts
+  src/modules/dashboard/repositories/dashboard.repository.drizzle.spec.ts
+
+- Status:
+  implementada

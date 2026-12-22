@@ -55,7 +55,7 @@ export class DashboardService {
         qtd_bufalos_novilha: bufalosAtivos.filter((b) => b.nivelMaturidade === 'N').length,
         qtd_bufalos_vaca: bufalosAtivos.filter((b) => b.nivelMaturidade === 'V').length,
         qtd_bufalos_touro: bufalosAtivos.filter((b) => b.nivelMaturidade === 'T').length,
-        qtd_bufalas_lactando: bufalasLactando?.length || 0,
+        qtd_bufalas_lactando: new Set((bufalasLactando || []).map((ciclo) => ciclo.idBufala).filter(Boolean)).size,
         qtd_lotes: Number(qtdLotes) || 0,
         qtd_usuarios: Number(qtdUsuarios) || 0,
         bufalosPorRaca,
