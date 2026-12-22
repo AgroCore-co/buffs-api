@@ -78,7 +78,7 @@
   Em modelo multi-tenant, administrador de uma propriedade nao deveria alterar cargo de usuario fora de seu escopo.
 
 - Regra principal:
-  Fluxo deveria checar vinculo entre solicitante e usuario alvo (ownership/vinculo em propriedade) antes de permitir alteracao de cargo.
+  A alteração de cargo global exige vínculo compartilhado e que todas as propriedades vinculadas ao alvo estejam no escopo do solicitante.
 
 - Excecoes:
   Sem excecoes.
@@ -87,7 +87,7 @@
   ForbiddenException para tentativa cross-tenant.
 
 - Criterio de aceite:
-  updateCargo exige ao menos uma propriedade compartilhada antes de alterar o cargo. O cargo é global ao usuário, inclusive em outras propriedades; sua modelagem por conta permanece pendente.
+  updateCargo bloqueia contas com vínculo fora do escopo. O cargo continua global ao usuário; sua modelagem por conta permanece pendente.
 
 - Rastreabilidade para codigo e testes:
   src/modules/usuario/services/usuario.service.ts

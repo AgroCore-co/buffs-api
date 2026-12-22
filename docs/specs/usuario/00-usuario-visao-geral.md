@@ -78,20 +78,21 @@
   Em ambiente com multiplas propriedades, operacoes administrativas precisam restringir escopo por vinculo do solicitante.
 
 - Regra principal:
-  Listagem/consulta/edicao de usuarios e mudanca de cargo deveriam aplicar ownership por propriedade (ou regra equivalente de tenancy).
+  Listagem e consulta devem respeitar o escopo por propriedade. Edição, cargo e exclusão afetam a identidade global e exigem que todos os vínculos do alvo estejam no escopo do solicitante. Exclusão exige que o solicitante seja dono de todas essas propriedades.
 
 - Excecoes:
-  Sem excecoes de negocio previstas para acesso global.
+  O solicitante pode consultar e editar seu próprio perfil, mas não excluir a própria conta por este endpoint. O perfil de outro dono não pode ser alterado por esse fluxo.
 
 - Erros esperados:
   403/404 quando usuario tentar operar registros fora de seu escopo.
 
 - Criterio de aceite:
-  findAll filtra usuários por propriedades e updateCargo exige propriedade compartilhada. findOne, update e remove ainda não validam o escopo do alvo; remoção também afeta a identidade global.
+  findAll e findOne validam escopo; update e updateCargo impedem alterações globais de contas com vínculos fora do escopo; remove verifica propriedade de todos os vínculos antes de apagar conta e autenticação.
 
 - Rastreabilidade para codigo e testes:
   src/modules/usuario/controller/usuario.controller.ts
   src/modules/usuario/services/usuario.service.ts
+  src/modules/usuario/services/usuario.service.spec.ts
 
 - Status:
   parcial

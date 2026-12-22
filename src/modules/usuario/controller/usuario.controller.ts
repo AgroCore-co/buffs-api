@@ -98,8 +98,8 @@ export class UsuarioController {
   })
   @ApiResponse({ status: 200, description: 'Usuário encontrado.' })
   @ApiResponse({ status: 404, description: 'Usuário não encontrado.' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usuarioService.findOne(id);
+  findOne(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.usuarioService.findOne(id, user);
   }
 
   @Patch(':id')
@@ -111,8 +111,8 @@ export class UsuarioController {
   })
   @ApiResponse({ status: 200, description: 'Usuário atualizado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Usuário não encontrado.' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() updateUsuarioDto: UpdateUsuarioDto) {
-    return this.usuarioService.update(id, updateUsuarioDto);
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() updateUsuarioDto: UpdateUsuarioDto, @User() user: any) {
+    return this.usuarioService.update(id, updateUsuarioDto, user);
   }
 
   @Patch(':id/cargo')
@@ -143,7 +143,7 @@ export class UsuarioController {
   })
   @ApiResponse({ status: 200, description: 'Usuário excluído com sucesso.' })
   @ApiResponse({ status: 403, description: 'Acesso negado.' })
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.usuarioService.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.usuarioService.remove(id, user);
   }
 }

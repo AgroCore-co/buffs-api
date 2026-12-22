@@ -39,15 +39,19 @@ describe('UsuarioService', () => {
       listarPorIds: jest.fn(),
       buscarPorId: jest.fn(),
       remover: jest.fn(),
+      atualizar: jest.fn(),
+      atualizarCargo: jest.fn(),
     } as unknown as jest.Mocked<UsuarioRepositoryDrizzle>;
 
     usuarioPropriedadeRepository = {
       listarUsuariosPorPropriedades: jest.fn(),
       desvincularTodasDoUsuario: jest.fn(),
+      listarPropriedadesPorUsuario: jest.fn(),
     } as unknown as jest.Mocked<UsuarioPropriedadeRepositoryDrizzle>;
 
     propriedadeRepository = {
       listarDonosPorPropriedades: jest.fn(),
+      listarPorDono: jest.fn(),
     } as unknown as jest.Mocked<PropriedadeRepositoryHelper>;
 
     const logger = {
@@ -69,6 +73,9 @@ describe('UsuarioService', () => {
       usuarioPropriedadeRepository,
       propriedadeRepository,
     );
+    authHelper.getUserPropriedades.mockResolvedValue(['prop-1']);
+    usuarioPropriedadeRepository.listarPropriedadesPorUsuario.mockResolvedValue(['prop-1']);
+    propriedadeRepository.listarPorDono.mockImplementation(async (id) => id === 'owner-1' ? ['prop-1'] : []);
   });
 
   it('deve listar usuários apenas do escopo de propriedades do solicitante', async () => {
@@ -121,7 +128,7 @@ describe('UsuarioService', () => {
     usuarioRepository.remover.mockResolvedValue(true as never);
     deleteUserMock.mockResolvedValue({ error: null } as never);
 
-    const result = await service.remove('user-1');
+    const result = await (service as any).remove('user-1', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO });
 
     expect(usuarioPropriedadeRepository.desvincularTodasDoUsuario).toHaveBeenCalledWith('user-1');
     expect(authHelper.invalidarCachePropriedades).toHaveBeenCalledWith('user-1');
@@ -136,6 +143,51 @@ describe('UsuarioService', () => {
     usuarioRepository.remover.mockResolvedValue(true as never);
     deleteUserMock.mockResolvedValue({ error: { message: 'erro no provider' } } as never);
 
-    await expect(service.remove('user-2')).rejects.toThrow(InternalServerErrorException);
+    await expect((service as any).remove('user-2', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(InternalServerErrorException);
+  });
+
+  it('nega consulta a usuário sem propriedade compartilhada', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'alvo' } as never);
+    usuarioPropriedadeRepository.listarPropriedadesPorUsuario.mockResolvedValue(['outra']);
+    await expect((service as any).findOne('alvo', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow();
+  });
+
+  it('permite consulta de funcionário vinculado à propriedade acessível', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'alvo', nome: 'Funcionário' } as never);
+    await expect(service.findOne('alvo', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).resolves.toMatchObject({ id_usuario: 'alvo' });
+  });
+
+  it('impede proprietário excluir sua própria conta pelo endpoint administrativo', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'owner-1', cargo: Cargo.PROPRIETARIO } as never);
+    await expect(service.remove('owner-1', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(ForbiddenException);
+    expect(usuarioRepository.remover).not.toHaveBeenCalled();
+  });
+
+  it('impede alterar o perfil de outro proprietário mesmo se ele estiver vinculado', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'outro', cargo: Cargo.PROPRIETARIO } as never);
+    await expect(service.update('outro', { nome: 'Novo' }, { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(ForbiddenException);
+    expect(usuarioRepository.atualizar).not.toHaveBeenCalled();
+  });
+
+  it('impede edição de identidade vinculada a propriedade de outro dono', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'alvo', cargo: Cargo.FUNCIONARIO } as never);
+    usuarioPropriedadeRepository.listarPropriedadesPorUsuario.mockResolvedValue(['prop-1', 'outra']);
+    await expect((service as any).update('alvo', { nome: 'Novo' }, { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(ForbiddenException);
+    expect(usuarioRepository.atualizar).not.toHaveBeenCalled();
+  });
+
+  it('impede excluir conta compartilhada com outra propriedade', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'alvo', cargo: Cargo.FUNCIONARIO } as never);
+    usuarioPropriedadeRepository.listarPropriedadesPorUsuario.mockResolvedValue(['prop-1', 'outra']);
+    await expect((service as any).remove('alvo', { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(ForbiddenException);
+    expect(usuarioPropriedadeRepository.desvincularTodasDoUsuario).not.toHaveBeenCalled();
+    expect(deleteUserMock).not.toHaveBeenCalled();
+  });
+
+  it('impede alterar cargo global de usuário vinculado fora do escopo', async () => {
+    usuarioRepository.buscarPorId.mockResolvedValue({ idUsuario: 'alvo', cargo: Cargo.FUNCIONARIO } as never);
+    usuarioPropriedadeRepository.listarPropriedadesPorUsuario.mockResolvedValue(['prop-1', 'outra']);
+    await expect(service.updateCargo('alvo', Cargo.GERENTE, { id_usuario: 'owner-1', cargo: Cargo.PROPRIETARIO })).rejects.toThrow(ForbiddenException);
+    expect(usuarioRepository.atualizarCargo).not.toHaveBeenCalled();
   });
 });

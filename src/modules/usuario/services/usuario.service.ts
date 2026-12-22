@@ -32,6 +32,33 @@ export class UsuarioService {
     this.adminSupabase = this.supabaseService.getAdminClient();
   }
 
+  private async validarEscopoUsuario(idAlvo: string, solicitante: { id_usuario?: string; cargo?: Cargo }, escrita = false, exclusao = false) {
+    if (!solicitante?.id_usuario || ![Cargo.PROPRIETARIO, Cargo.GERENTE].includes(solicitante.cargo as Cargo)) {
+      throw new ForbiddenException('Solicitante inválido.');
+    }
+    const usuario = await this.usuarioRepository.buscarPorId(idAlvo);
+    if (!usuario) throw new NotFoundException('Usuário não encontrado.');
+    if (solicitante.id_usuario === idAlvo) {
+      if (exclusao) throw new ForbiddenException('Não é permitido excluir a própria conta por este endpoint.');
+      return usuario;
+    }
+    const propriedadesSolicitante = exclusao
+      ? await this.propriedadeRepository.listarPorDono(solicitante.id_usuario)
+      : await this.authHelper.getUserPropriedades(solicitante.id_usuario);
+    const [vinculos, propriedadesDoAlvo] = await Promise.all([
+      this.usuarioPropriedadeRepository.listarPropriedadesPorUsuario(idAlvo),
+      this.propriedadeRepository.listarPorDono(idAlvo),
+    ]);
+    const propriedadesAlvo = Array.from(new Set([...vinculos, ...propriedadesDoAlvo]));
+    if (!propriedadesAlvo.some((id) => propriedadesSolicitante.includes(id))) {
+      throw new NotFoundException('Usuário não encontrado.');
+    }
+    if (escrita && (usuario.cargo === Cargo.PROPRIETARIO || propriedadesDoAlvo.length > 0 || propriedadesAlvo.some((id) => !propriedadesSolicitante.includes(id)))) {
+      throw new ForbiddenException('A conta possui vínculos fora do escopo permitido para esta operação.');
+    }
+    return usuario;
+  }
+
   /**
    * Cria um novo perfil de usuário PROPRIETARIO.
    * @param createUsuarioDto Dados para o novo perfil.
@@ -158,10 +185,10 @@ export class UsuarioService {
    * Encontra um usuário pela sua chave primária (id_usuario UUID).
    * @param id O ID UUID do usuário.
    */
-  async findOne(id: string) {
+  async findOne(id: string, solicitante: { id_usuario?: string; cargo?: Cargo }) {
     this.logger.log(`[UsuarioService] findOne chamado`, { id });
 
-    const usuario = await this.usuarioRepository.buscarPorId(id);
+    const usuario = await this.validarEscopoUsuario(id, solicitante);
 
     if (!usuario) {
       throw new NotFoundException(`Usuário com ID ${id} não encontrado.`);
@@ -197,8 +224,10 @@ export class UsuarioService {
    * @param id O ID UUID do usuário.
    * @param updateUsuarioDto Os dados a serem atualizados.
    */
-  async update(id: string, updateUsuarioDto: UpdateUsuarioDto) {
+  async update(id: string, updateUsuarioDto: UpdateUsuarioDto, solicitante: { id_usuario?: string; cargo?: Cargo }) {
     this.logger.log(`[UsuarioService] update chamado`, { id, updateUsuarioDto });
+
+    await this.validarEscopoUsuario(id, solicitante, true);
 
     const usuarioAtualizado = await this.usuarioRepository.atualizar(id, updateUsuarioDto);
 
@@ -223,10 +252,11 @@ export class UsuarioService {
    * Remove um usuário.
    * @param id O ID UUID do usuário.
    */
-  async remove(id: string) {
+  async remove(id: string, solicitante: { id_usuario?: string; cargo?: Cargo }) {
     this.logger.log(`[UsuarioService] remove chamado`, { id });
 
-    const usuario = await this.usuarioRepository.buscarPorId(id);
+    if (solicitante?.cargo !== Cargo.PROPRIETARIO) throw new ForbiddenException('Apenas proprietário pode excluir usuários.');
+    const usuario = await this.validarEscopoUsuario(id, solicitante, true, true);
     if (!usuario) {
       throw new NotFoundException(`Usuário com ID ${id} não encontrado para remoção.`);
     }
@@ -360,13 +390,7 @@ export class UsuarioService {
       throw new ForbiddenException('Não é permitido alterar o cargo de um PROPRIETARIO.');
     }
 
-    const propriedadesSolicitante = await this.authHelper.getUserPropriedades(solicitante.id_usuario);
-    const propriedadesUsuarioAlvo = await this.usuarioPropriedadeRepository.listarPropriedadesPorUsuario(userId);
-    const compartilhaPropriedade = propriedadesUsuarioAlvo.some((idPropriedade) => propriedadesSolicitante.includes(idPropriedade));
-
-    if (!compartilhaPropriedade) {
-      throw new ForbiddenException('Você só pode alterar cargos de usuários vinculados às mesmas propriedades.');
-    }
+    await this.validarEscopoUsuario(userId, solicitante, true);
 
     // Se já tem o mesmo cargo, não faz nada
     if (usuario.cargo === novoCargo) {
