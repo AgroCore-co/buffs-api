@@ -9,8 +9,20 @@ Inspeção de metadados em transação somente de leitura no projeto configurado
 - O papel `anon` não tinha USAGE no esquema `public` nem privilégios de SELECT/INSERT/UPDATE/DELETE nas tabelas inspecionadas. Isso não demonstra a ausência de outros caminhos de acesso.
 - A conexão PostgreSQL configurada na API autentica como `postgres`, papel com `BYPASSRLS`. Logo, ativar RLS não aplicará isolamento às consultas executadas atualmente por essa conexão. A API continua precisando de autorização própria até a arquitetura de acesso mudar.
 - Não foram encontradas views nem funções `SECURITY DEFINER` no esquema `public`; não havia políticas no esquema `storage`. A ausência de políticas Storage, isoladamente, não comprova exposição ou defeito: dependem dos buckets e de seus modos de acesso, não avaliados.
-- A exposição efetiva do esquema pela Data API e o comportamento de clientes móveis/ETL não foram verificados. Se `public` estiver exposto à Data API, as permissões concedidas a `authenticated` com RLS desligado permitem acesso direto às linhas, contornando a autorização da API. Validar isso é prioridade crítica.
+- O Security Advisor do painel confirma que as 23 tabelas estão em esquema exposto ao PostgREST. Com as permissões concedidas a `authenticated` e RLS desligado, acessos autenticados pela Data API podem contornar a autorização da API. O comportamento dos clientes mobile e ETL não foi verificado.
 - O código da API usa Drizzle via `DATABASE_URL` e Supabase Auth; não foi encontrado uso direto da Data API no frontend pesquisado. O cliente mobile e o ETL não estão neste workspace, portanto seus acessos não podem ser descartados.
+
+## Resultado do Security Advisor
+
+Consultado pelo painel do projeto em 22/12/2026: **23 erros**, todos `RLS Disabled in Public`, e **9 avisos**:
+
+- Cinco funções com `search_path` mutável: `generate_possible_discard_milk`, `generate_optimal_milk`, `generate_discard_milk`, `generate_medium_milk` e `generate_good_milk`.
+- Extensão `pg_trgm` instalada em `public`.
+- Prazo de expiração de OTP acima do recomendado.
+- Proteção contra senhas vazadas desativada.
+- Atualizações de segurança do PostgreSQL disponíveis.
+
+Antes de alterar funções ou mover extensão, levantar suas definições e dependências e testar em ambiente isolado. Avaliar prazo de OTP, disponibilidade da proteção de senhas e janela de atualização com os responsáveis. O plugin Supabase ainda não tinha acesso ao projeto; o Advisor foi consultado diretamente na interface do painel.
 
 ## Plano de resolução
 
