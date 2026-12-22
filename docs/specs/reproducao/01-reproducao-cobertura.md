@@ -125,6 +125,7 @@
   src/modules/reproducao/cobertura/cobertura.controller.ts
   src/modules/reproducao/cobertura/cobertura.service.ts
   src/modules/reproducao/cobertura/dto/registrar-parto.dto.ts
+  src/modules/reproducao/cobertura/repositories/cobertura.repository.postgres.spec.ts
   src/modules/alerta/alerta.service.ts
 
 - Status:
