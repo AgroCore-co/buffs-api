@@ -191,6 +191,13 @@ describe('BufaloService', () => {
       await expect(service.create(createDto as any, mockUser)).rejects.toThrow(BadRequestException);
     });
 
+    it.each(['idPai', 'idMae'])('rejeita autorreferência em %s quando ID vem do cliente offline', async (campo) => {
+      const id = '11111111-1111-4111-8111-111111111111';
+      const dto = { id, nome: 'Cria', sexo: 'F', idPropriedade: mockPropriedadeId, [campo]: id };
+      await expect(service.create(dto as any, mockUser)).rejects.toThrow(BadRequestException);
+      expect(bufaloRepo.create).not.toHaveBeenCalled();
+    });
+
     it('deve rejeitar pai que é descendente do búfalo', async () => {
       const bufaloId = 'bufalo-123';
       const descendenteId = 'descendente-456';

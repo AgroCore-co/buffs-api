@@ -64,7 +64,7 @@
   BadRequestException para qualquer violacao de circularidade.
 
 - Criterio de aceite:
-  Validacao de genealogia e executada em create/update quando campos de parentesco sao informados.
+  Validação de genealogia é executada em create/update, inclusive para ID fornecido pelo cliente offline; pai e mãe não podem ser o próprio ID.
 
 - Rastreabilidade para codigo e testes:
   src/modules/rebanho/bufalo/bufalo.service.ts

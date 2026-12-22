@@ -413,7 +413,7 @@ export class BufaloService implements ISoftDelete {
     await this.validatePropriedadeAccess(dadosCriacao.id_propriedade, userId);
 
     // Valida genealogia (previne circularidade)
-    await this.validarGenealogiaCircular(undefined, dadosCriacao.id_pai, dadosCriacao.id_mae);
+    await this.validarGenealogiaCircular(dadosCriacao.id, dadosCriacao.id_pai, dadosCriacao.id_mae);
 
     try {
       // 1. Processa maturidade automaticamente
