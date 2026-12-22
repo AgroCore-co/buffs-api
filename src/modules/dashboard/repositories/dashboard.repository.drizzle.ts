@@ -21,7 +21,7 @@ export class DashboardRepositoryDrizzle {
   async buscarBufalosComRaca(id_propriedade: string) {
     try {
       return await this.databaseService.db.query.bufalo.findMany({
-        where: eq(bufalo.idPropriedade, id_propriedade),
+        where: and(eq(bufalo.idPropriedade, id_propriedade), isNull(bufalo.deletedAt)),
         columns: {
           sexo: true,
           nivelMaturidade: true,
@@ -125,10 +125,12 @@ export class DashboardRepositoryDrizzle {
         })
         .from(ciclolactacao)
         .innerJoin(bufalo, eq(ciclolactacao.idBufala, bufalo.idBufalo))
-        .leftJoin(dadoslactacao, eq(dadoslactacao.idCicloLactacao, ciclolactacao.idCicloLactacao))
+        .leftJoin(dadoslactacao, and(eq(dadoslactacao.idCicloLactacao, ciclolactacao.idCicloLactacao), isNull(dadoslactacao.deletedAt)))
         .where(
           and(
             eq(ciclolactacao.idPropriedade, id_propriedade),
+            isNull(ciclolactacao.deletedAt),
+            isNull(bufalo.deletedAt),
             sql`${ciclolactacao.dtSecagemReal} IS NOT NULL`,
             sql`EXTRACT(YEAR FROM ${ciclolactacao.dtSecagemReal}) = ${ano}`,
             eq(bufalo.sexo, 'F'),
@@ -177,7 +179,7 @@ export class DashboardRepositoryDrizzle {
   async buscarReproducoes(id_propriedade: string) {
     try {
       return await this.databaseService.db.query.dadosreproducao.findMany({
-        where: eq(dadosreproducao.idPropriedade, id_propriedade),
+        where: and(eq(dadosreproducao.idPropriedade, id_propriedade), isNull(dadosreproducao.deletedAt)),
         columns: {
           status: true,
           dtEvento: true,

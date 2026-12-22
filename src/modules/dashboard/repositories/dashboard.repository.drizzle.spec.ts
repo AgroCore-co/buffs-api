@@ -14,4 +14,27 @@ describe('DashboardRepositoryDrizzle - registros ativos', () => {
     expect(query.sql).toContain('status');
     expect(query.params).toEqual(expect.arrayContaining(['propriedade', 'F', true, 'Em Lactação']));
   });
+
+  it('exclui animais e reproduções removidos das estatísticas', async () => {
+    const animais = jest.fn().mockResolvedValue([]);
+    const reproducoes = jest.fn().mockResolvedValue([]);
+    const repo = new DashboardRepositoryDrizzle({ db: { query: { bufalo: { findMany: animais }, dadosreproducao: { findMany: reproducoes } } } } as any, { logError: jest.fn() } as any);
+    await repo.buscarBufalosComRaca('propriedade');
+    await repo.buscarReproducoes('propriedade');
+    const dialect = new PgDialect();
+    expect(dialect.sqlToQuery(animais.mock.calls[0][0].where).sql).toContain('deleted_at');
+    expect(dialect.sqlToQuery(reproducoes.mock.calls[0][0].where).sql).toContain('deleted_at');
+  });
+
+  it('não soma ordenhas excluídas nem inclui ciclos removidos', async () => {
+    const groupBy = jest.fn().mockResolvedValue([]);
+    const where = jest.fn().mockReturnValue({ groupBy });
+    const leftJoin = jest.fn().mockReturnValue({ where });
+    const db = { select: () => ({ from: () => ({ innerJoin: () => ({ leftJoin }) }) }) };
+    const repo = new DashboardRepositoryDrizzle({ db } as any, { logError: jest.fn() } as any);
+    await repo.buscarCiclosLactacaoCompletos('propriedade', 2025);
+    const dialect = new PgDialect();
+    expect(dialect.sqlToQuery(leftJoin.mock.calls[0][1]).sql).toContain('deleted_at');
+    expect(dialect.sqlToQuery(where.mock.calls[0][0]).sql).toContain('deleted_at');
+  });
 });
