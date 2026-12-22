@@ -73,12 +73,12 @@ export class RacaRepositoryDrizzle {
    * Soft delete de raça
    */
   async softDelete(id: string) {
-    const [result] = await this.databaseService.db.update(raca).set({ deletedAt: new Date().toISOString() }).where(eq(raca.idRaca, id)).returning();
+    const [result] = await this.databaseService.db.update(raca).set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }).where(eq(raca.idRaca, id)).returning();
     return result || null;
   }
 
   async restore(id: string) {
-    const [result] = await this.databaseService.db.update(raca).set({ deletedAt: null }).where(eq(raca.idRaca, id)).returning();
+    const [result] = await this.databaseService.db.update(raca).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(raca.idRaca, id)).returning();
     return result || null;
   }
 

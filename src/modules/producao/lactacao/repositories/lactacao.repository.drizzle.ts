@@ -217,7 +217,7 @@ export class LactacaoRepositoryDrizzle {
   async softDelete(idCicloLactacao: string) {
     const [resultado] = await this.databaseService.db
       .update(ciclolactacao)
-      .set({ deletedAt: sql`now()` })
+      .set({ deletedAt: sql`now()`, updatedAt: new Date().toISOString() })
       .where(and(eq(ciclolactacao.idCicloLactacao, idCicloLactacao), isNull(ciclolactacao.deletedAt)))
       .returning();
 
@@ -230,7 +230,7 @@ export class LactacaoRepositoryDrizzle {
   async restaurar(idCicloLactacao: string) {
     const [resultado] = await this.databaseService.db
       .update(ciclolactacao)
-      .set({ deletedAt: null })
+      .set({ deletedAt: null, updatedAt: new Date().toISOString() })
       .where(eq(ciclolactacao.idCicloLactacao, idCicloLactacao))
       .returning();
 

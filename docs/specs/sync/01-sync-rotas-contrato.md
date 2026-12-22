@@ -60,7 +60,7 @@
   400 quando updated_at nao for uma data ISO valida.
 
 - Criterio de aceite:
-  O serviço rejeita datas inválidas antes da consulta; repositórios offline-first aplicam gte(updatedAt, updated_at) quando o parâmetro é informado.
+  O serviço rejeita datas inválidas antes da consulta; repositórios offline-first aplicam gte(updatedAt, updated_at). Remoções e restaurações dos recursos auditados atualizam updatedAt para que o delta transporte o novo estado.
 
 - Rastreabilidade para codigo e testes:
   src/modules/sync/sync.service.ts

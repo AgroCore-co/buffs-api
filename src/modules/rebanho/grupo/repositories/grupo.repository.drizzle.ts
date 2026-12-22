@@ -26,7 +26,7 @@ export class GrupoRepositoryDrizzle {
   }
 
   async update(id: string, dto: UpdateGrupoDto) {
-    const data: any = {};
+    const data: any = { updatedAt: new Date().toISOString() };
     if (dto.nomeGrupo) data.nomeGrupo = dto.nomeGrupo;
     if (dto.color) data.color = dto.color;
     if (dto.idPropriedade) data.idPropriedade = dto.idPropriedade;
@@ -114,14 +114,14 @@ export class GrupoRepositoryDrizzle {
   async softDelete(id: string) {
     const [result] = await this.databaseService.db
       .update(grupo)
-      .set({ deletedAt: new Date().toISOString() })
+      .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
       .where(eq(grupo.idGrupo, id))
       .returning();
     return result || null;
   }
 
   async restore(id: string) {
-    const [result] = await this.databaseService.db.update(grupo).set({ deletedAt: null }).where(eq(grupo.idGrupo, id)).returning();
+    const [result] = await this.databaseService.db.update(grupo).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(grupo.idGrupo, id)).returning();
     return result || null;
   }
 }

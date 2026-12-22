@@ -33,7 +33,7 @@ export class DadosZootecnicosRepositoryDrizzle {
   }
 
   async updateFromDto(idZootec: string, dto: UpdateDadoZootecnicoDto) {
-    const updateData: Record<string, any> = {};
+    const updateData: Record<string, any> = { updatedAt: new Date().toISOString() };
 
     if (dto.peso !== undefined) updateData.peso = String(dto.peso);
     if (dto.condicaoCorporal !== undefined) updateData.condicaoCorporal = String(dto.condicaoCorporal);
@@ -146,7 +146,7 @@ export class DadosZootecnicosRepositoryDrizzle {
   async softDelete(id: string) {
     const [result] = await this.databaseService.db
       .update(dadoszootecnicos)
-      .set({ deletedAt: new Date().toISOString() })
+      .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
       .where(eq(dadoszootecnicos.idZootec, id))
       .returning();
     return result || null;
@@ -155,7 +155,7 @@ export class DadosZootecnicosRepositoryDrizzle {
   async restore(id: string) {
     const [result] = await this.databaseService.db
       .update(dadoszootecnicos)
-      .set({ deletedAt: null })
+      .set({ deletedAt: null, updatedAt: new Date().toISOString() })
       .where(eq(dadoszootecnicos.idZootec, id))
       .returning();
     return result || null;

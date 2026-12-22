@@ -92,7 +92,7 @@ export class LoteRepositoryDrizzle {
    * geo_mapa é atualizado como string (geometry/PostGIS)
    */
   async atualizar(id: string, updateLoteDto: UpdateLoteDto) {
-    const data: any = {};
+    const data: any = { updatedAt: new Date().toISOString() };
 
     if (updateLoteDto.nomeLote !== undefined) data.nomeLote = updateLoteDto.nomeLote;
     if (updateLoteDto.idPropriedade !== undefined) data.idPropriedade = updateLoteDto.idPropriedade;
@@ -112,7 +112,7 @@ export class LoteRepositoryDrizzle {
    * Remove um lote (soft delete)
    */
   async remover(id: string) {
-    await this.databaseService.db.update(lote).set({ deletedAt: new Date().toISOString() }).where(eq(lote.idLote, id));
+    await this.databaseService.db.update(lote).set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }).where(eq(lote.idLote, id));
     return true;
   }
 }

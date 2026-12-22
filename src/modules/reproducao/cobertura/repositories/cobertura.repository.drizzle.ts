@@ -329,7 +329,7 @@ export class CoberturaRepositoryDrizzle {
 
       const result = await db
         .update(dadosreproducao)
-        .set({ deletedAt: new Date().toISOString() })
+        .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
         .where(eq(dadosreproducao.idReproducao, idReproducao))
         .returning();
 
@@ -346,7 +346,7 @@ export class CoberturaRepositoryDrizzle {
     try {
       const db = this.databaseService.db;
 
-      const result = await db.update(dadosreproducao).set({ deletedAt: null }).where(eq(dadosreproducao.idReproducao, idReproducao)).returning();
+      const result = await db.update(dadosreproducao).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(dadosreproducao.idReproducao, idReproducao)).returning();
 
       return result[0];
     } catch (error) {

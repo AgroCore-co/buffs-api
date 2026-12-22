@@ -86,14 +86,14 @@ export class MedicamentosRepositoryDrizzle {
   async softDelete(id: string) {
     const [result] = await this.databaseService.db
       .update(medicacoes)
-      .set({ deletedAt: new Date().toISOString() })
+      .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
       .where(eq(medicacoes.idMedicacao, id))
       .returning();
     return result || null;
   }
 
   async restore(id: string) {
-    const [result] = await this.databaseService.db.update(medicacoes).set({ deletedAt: null }).where(eq(medicacoes.idMedicacao, id)).returning();
+    const [result] = await this.databaseService.db.update(medicacoes).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(medicacoes.idMedicacao, id)).returning();
     return result || null;
   }
 

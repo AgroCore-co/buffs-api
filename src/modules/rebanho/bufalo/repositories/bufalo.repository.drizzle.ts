@@ -734,7 +734,7 @@ export class BufaloRepositoryDrizzle {
     try {
       const db = this.databaseService.db;
 
-      const [result] = await db.update(bufalo).set({ deletedAt: new Date().toISOString() }).where(eq(bufalo.idBufalo, id_bufalo)).returning();
+      const [result] = await db.update(bufalo).set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() }).where(eq(bufalo.idBufalo, id_bufalo)).returning();
 
       return result;
     } catch (error) {
@@ -749,7 +749,7 @@ export class BufaloRepositoryDrizzle {
     try {
       const db = this.databaseService.db;
 
-      const [result] = await db.update(bufalo).set({ deletedAt: null }).where(eq(bufalo.idBufalo, id_bufalo)).returning();
+      const [result] = await db.update(bufalo).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(bufalo.idBufalo, id_bufalo)).returning();
 
       return result;
     } catch (error) {

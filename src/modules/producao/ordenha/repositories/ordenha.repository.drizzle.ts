@@ -239,7 +239,7 @@ export class OrdenhaRepositoryDrizzle {
   async softDelete(idLact: string) {
     const [resultado] = await this.db.db
       .update(dadoslactacao)
-      .set({ deletedAt: sql`now()` })
+      .set({ deletedAt: sql`now()`, updatedAt: new Date().toISOString() })
       .where(and(eq(dadoslactacao.idLact, idLact), isNull(dadoslactacao.deletedAt)))
       .returning();
 
@@ -247,7 +247,7 @@ export class OrdenhaRepositoryDrizzle {
   }
 
   async restaurar(idLact: string) {
-    const [resultado] = await this.db.db.update(dadoslactacao).set({ deletedAt: null }).where(eq(dadoslactacao.idLact, idLact)).returning();
+    const [resultado] = await this.db.db.update(dadoslactacao).set({ deletedAt: null, updatedAt: new Date().toISOString() }).where(eq(dadoslactacao.idLact, idLact)).returning();
 
     return resultado;
   }

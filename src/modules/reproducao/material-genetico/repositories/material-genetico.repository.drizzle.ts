@@ -43,7 +43,7 @@ export class MaterialGeneticoRepositoryDrizzle {
    * Mapeia snake_case (DTO) → camelCase (schema)
    */
   async updateFromDto(idMaterial: string, data: any) {
-    const mappedData: any = {};
+    const mappedData: any = { updatedAt: new Date().toISOString() };
 
     if (data.tipo !== undefined) mappedData.tipo = data.tipo;
     if (data.origem !== undefined) mappedData.origem = data.origem;
@@ -154,7 +154,7 @@ export class MaterialGeneticoRepositoryDrizzle {
   async softDelete(id: string) {
     const [result] = await this.databaseService.db
       .update(materialgenetico)
-      .set({ deletedAt: new Date().toISOString() })
+      .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
       .where(eq(materialgenetico.idMaterial, id))
       .returning();
     return result || null;
@@ -163,7 +163,7 @@ export class MaterialGeneticoRepositoryDrizzle {
   async restore(id: string) {
     const [result] = await this.databaseService.db
       .update(materialgenetico)
-      .set({ deletedAt: null })
+      .set({ deletedAt: null, updatedAt: new Date().toISOString() })
       .where(eq(materialgenetico.idMaterial, id))
       .returning();
     return result || null;

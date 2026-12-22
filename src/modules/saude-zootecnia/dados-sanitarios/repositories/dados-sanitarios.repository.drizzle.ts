@@ -235,7 +235,7 @@ export class DadosSanitariosRepositoryDrizzle {
     try {
       const [result] = await this.databaseService.db
         .update(dadossanitarios)
-        .set({ deletedAt: sql`now()` })
+        .set({ deletedAt: sql`now()`, updatedAt: new Date().toISOString() })
         .where(and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt)))
         .returning();
 
@@ -249,7 +249,7 @@ export class DadosSanitariosRepositoryDrizzle {
     try {
       const [result] = await this.databaseService.db
         .update(dadossanitarios)
-        .set({ deletedAt: null })
+        .set({ deletedAt: null, updatedAt: new Date().toISOString() })
         .where(eq(dadossanitarios.idSanit, idSanit))
         .returning();
 
