@@ -96,7 +96,7 @@
 - Status:
   implementada
 
-## DASH-CORE-005 - Verificacao de ownership por propriedade nao usa helper central do Core
+## DASH-CORE-005 - Dashboard valida acesso por propriedade
 
 - Contexto de negocio:
   Em multi-tenant, existencia de propriedade nao garante que o usuario autenticado pode acessar seus dados.
@@ -111,7 +111,7 @@
   403/404 para tentativa de acesso a propriedade fora do escopo do usuario.
 
 - Criterio de aceite:
-  No estado atual, dashboard usa PropertyExistsGuard mas nao usa AuthHelperService para validar escopo do usuario.
+  DashboardPropertyAccessGuard usa AuthHelperService antes do interceptor de cache.
 
 - Rastreabilidade para codigo e testes:
   src/modules/dashboard/dashboard.controller.ts
@@ -119,7 +119,7 @@
   src/core/services/auth-helper.service.ts
 
 - Status:
-  parcial
+  implementada
 
 ## DASH-CORE-006 - Reuso de DTO/decorator/validator compartilhado do Core e limitado
 

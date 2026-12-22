@@ -31,6 +31,7 @@
 - Rastreabilidade para codigo e testes:
   src/modules/sync/sync.controller.ts
   src/modules/sync/sync.service.ts
+  src/modules/sync/sync.service.spec.ts
   src/modules/sync/repositories/sync-bufalos.repository.ts
   src/modules/sync/repositories/sync-ciclos-lactacao.repository.ts
   src/modules/sync/repositories/sync-eventos-sanitarios.repository.ts
@@ -59,10 +60,11 @@
   400 quando updated_at nao for uma data ISO valida.
 
 - Criterio de aceite:
-  Repositorios offline-first aplicam gte(updatedAt, updated_at) quando o parametro e informado.
+  O serviço rejeita datas inválidas antes da consulta; repositórios offline-first aplicam gte(updatedAt, updated_at) quando o parâmetro é informado.
 
 - Rastreabilidade para codigo e testes:
   src/modules/sync/sync.service.ts
+  src/modules/sync/sync.service.spec.ts
   src/modules/sync/repositories/sync-bufalos.repository.ts
   src/modules/sync/repositories/sync-ciclos-lactacao.repository.ts
   src/modules/sync/repositories/sync-eventos-sanitarios.repository.ts

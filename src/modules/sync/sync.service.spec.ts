@@ -202,6 +202,11 @@ describe('SyncService', () => {
     expect(repository.listBufalosByPropriedade).not.toHaveBeenCalled();
   });
 
+  it('rejeita updated_at inválido antes de consultar a sincronização', async () => {
+    await expect(service.getBufalos(idPropriedade, user, 'não é uma data')).rejects.toMatchObject({ status: 400 });
+    expect(syncBufalosRepository.findByPropriedade).not.toHaveBeenCalled();
+  });
+
   it('deve sincronizar dashboard com pacote unico e total igual a 1', async () => {
     jest.useFakeTimers();
     jest.setSystemTime(new Date('2026-04-08T10:00:00.000Z'));

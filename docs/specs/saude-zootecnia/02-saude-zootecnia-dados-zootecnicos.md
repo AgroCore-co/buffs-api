@@ -76,7 +76,7 @@
 - Status:
   implementada
 
-## SZO-ZOO-004 - Restore usa busca apenas de registros ativos
+## SZO-ZOO-004 - Restore consulta registros removidos
 
 - Contexto de negocio:
   Fluxo de restauracao depende de localizar o registro removido para validar seu estado.
@@ -88,19 +88,19 @@
   Sem excecoes.
 
 - Erros esperados:
-  No estado atual, restore chama findById que filtra deletedAt nulo e pode impedir restauracao real.
+  NotFoundException para registro inexistente; BadRequestException quando não estiver removido.
 
 - Criterio de aceite:
-  Service.restore usa repository.findById e esse metodo aplica isNull(deletedAt).
+  Service.restore chama repository.findByIdIncludingDeleted antes de restaurar.
 
 - Rastreabilidade para codigo e testes:
   src/modules/saude-zootecnia/dados-zootecnicos/dados-zootecnicos.service.ts
   src/modules/saude-zootecnia/dados-zootecnicos/repositories/dados-zootecnicos.repository.drizzle.ts
 
 - Status:
-  parcial
+  implementada
 
-## SZO-ZOO-005 - Consulta por propriedade nao valida ownership com helper central
+## SZO-ZOO-005 - Consulta por propriedade valida o acesso
 
 - Contexto de negocio:
   Em ambiente multi-tenant, informar id_propriedade nao pode ser suficiente para conceder acesso aos dados.
@@ -112,10 +112,10 @@
   Sem excecoes.
 
 - Erros esperados:
-  No estado atual, listagem por propriedade nao faz verificacao explicita de ownership por usuario.
+  Acesso negado quando o usuário não está vinculado à propriedade.
 
 - Criterio de aceite:
-  Fluxo findAllByPropriedade nao usa AuthHelperService/PropertyExistsGuard.
+  A consulta por propriedade chama AuthHelperService.validatePropriedadeAccess.
 
 - Rastreabilidade para codigo e testes:
   src/modules/saude-zootecnia/dados-zootecnicos/dados-zootecnicos.controller.ts
@@ -124,4 +124,4 @@
   src/core/guards/property-exists.guard.ts
 
 - Status:
-  parcial
+  implementada

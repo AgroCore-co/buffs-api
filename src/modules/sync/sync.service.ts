@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { isISO8601 } from 'class-validator';
 import { AuthHelperService } from '../../core/services/auth-helper.service';
 import { DashboardService } from '../dashboard/dashboard.service';
 import { SyncPaginationDto, SyncResponse } from './dto';
@@ -261,6 +262,9 @@ export class SyncService {
 
   private normalizeUpdatedAt(updatedAt?: string): string | undefined {
     const value = updatedAt?.trim();
+    if (value && !isISO8601(value, { strict: true, strictSeparator: true })) {
+      throw new BadRequestException('updated_at deve ser uma data ISO 8601 válida.');
+    }
     return value ? value : undefined;
   }
 

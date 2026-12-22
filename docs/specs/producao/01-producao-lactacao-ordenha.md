@@ -233,28 +233,54 @@
 - Status:
   implementada
 
-## PROD-ORDE-006 - Pre-condicao de ciclo ativo esta documentada, mas nao aplicada no create
+## PROD-ORDE-006 - Ordenha exige ciclo ativo e vinculado à búfala
 
 - Contexto de negocio:
-  Ordenha deveria ocorrer somente quando o animal esta em ciclo de lactacao ativo.
+  A ordenha deve corresponder ao ciclo produtivo da búfala na propriedade informada.
 
 - Regra principal:
-  O endpoint declara pre-requisito de ciclo ativo, porem o service de criacao nao valida explicitamente status do ciclo antes de inserir a ordenha.
+  Ao criar ordenha, o ciclo deve existir, estar em lactação ativa e pertencer à búfala e à propriedade informadas.
 
 - Excecoes:
-  Sem excecoes.
+  O esquema atual permite ciclos sem propriedade; a validação da propriedade do ciclo somente ocorre quando ela está preenchida.
 
 - Erros esperados:
-  No estado atual, pode haver insercao com idCicloLactacao valido sem checagem de status Em Lactacao.
+  BadRequestException para ciclo inexistente, inativo ou incompatível.
 
 - Criterio de aceite:
-  - A descricao da rota cita pre-requisito de ciclo ativo.
-  - Nao ha validacao explicita de status no metodo create.
+  A criação rejeita ciclo seco ou associado a outra búfala ou propriedade antes da gravação.
 
 - Rastreabilidade para codigo e testes:
-  src/modules/producao/ordenha/ordenha.controller.ts
   src/modules/producao/ordenha/ordenha.service.ts
-  src/modules/producao/lactacao/repositories/lactacao.repository.drizzle.ts
+  src/modules/producao/ordenha/ordenha.service.spec.ts
+
+- Status:
+  parcial
+
+## PROD-LACT-005 - Ciclo de lactação pertence a uma fêmea da propriedade
+
+- Contexto de negocio:
+  Lactação e ordenha são operações de búfalas e devem respeitar a propriedade do animal.
+
+- Regra principal:
+  Na criação e na alteração de animal ou propriedade pela API de lactação, o animal deve existir, ser fêmea e pertencer à propriedade informada. A lista operacional de fêmeas em lactação deve excluir machos mesmo quando houver ciclos antigos inconsistentes.
+
+- Excecoes:
+  O registro de parto valida a receptora antes de inserir o ciclo; dados históricos e outros relatórios não são alterados automaticamente.
+
+- Erros esperados:
+  BadRequestException para animal inexistente, de sexo incompatível ou de outra propriedade.
+
+- Criterio de aceite:
+  A API rejeita associações inválidas antes de gravar; a listagem operacional não apresenta macho.
+
+- Rastreabilidade para codigo e testes:
+  src/modules/producao/lactacao/lactacao.service.ts
+  src/modules/producao/lactacao/lactacao.service.spec.ts
+  src/modules/producao/ordenha/ordenha.service.ts
+  src/modules/producao/ordenha/ordenha.service.spec.ts
+  src/modules/reproducao/cobertura/cobertura.service.ts
+  src/modules/reproducao/cobertura/cobertura.service.spec.ts
 
 - Status:
   parcial

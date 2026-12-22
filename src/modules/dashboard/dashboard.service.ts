@@ -157,7 +157,7 @@ export class DashboardService {
     try {
       // Buscar todas as ordenhas do ano
       const dataInicio = `${anoReferencia}-01-01`;
-      const dataFim = `${anoReferencia}-12-31`;
+      const dataFim = `${anoReferencia + 1}-01-01`;
 
       const ordenhas = await this.dashboardRepository.buscarOrdenhasPorPeriodo(id_propriedade, dataInicio, dataFim);
 
@@ -225,7 +225,13 @@ export class DashboardService {
       const bufalasLactantesAtual = dadosMesAtual?.bufalas.size || 0;
 
       const dadosMesAnterior = producaoPorMes.get(mesAnteriorStr);
-      const mesAnteriorLitros = dadosMesAnterior?.total || 0;
+      let mesAnteriorLitros = dadosMesAnterior?.total || 0;
+      if (mesReferenciaAtual === 1) {
+        const ordenhasDezembro = await this.dashboardRepository.buscarOrdenhasPorPeriodo(
+          id_propriedade, `${anoReferencia - 1}-12-01`, `${anoReferencia}-01-01`,
+        );
+        mesAnteriorLitros = ordenhasDezembro.reduce((total, ordenha) => total + (Number(ordenha.qtOrdenha) || 0), 0);
+      }
 
       // Calcular variação percentual
       const variacaoPercentual = mesAnteriorLitros > 0 ? ((mesAtualLitros - mesAnteriorLitros) / mesAnteriorLitros) * 100 : 0;

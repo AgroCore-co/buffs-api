@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from '../../../../core/database/database.service';
 import { eq, and, desc, count, isNull, sql, inArray } from 'drizzle-orm';
-import { dadosreproducao } from '../../../../database/schema';
+import { ciclolactacao, dadosreproducao } from '../../../../database/schema';
 
 /**
  * Repository para queries de coberturas usando Drizzle ORM.
@@ -14,6 +14,20 @@ import { dadosreproducao } from '../../../../database/schema';
 @Injectable()
 export class CoberturaRepositoryDrizzle {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  async registrarParto(idReproducao: string, tipoParto: string, ciclo: typeof ciclolactacao.$inferInsert | null) {
+    return this.databaseService.db.transaction(async (tx) => {
+      const [cobertura] = await tx.update(dadosreproducao)
+        .set({ tipoParto, status: 'Concluída', updatedAt: new Date().toISOString() })
+        .where(and(eq(dadosreproducao.idReproducao, idReproducao), eq(dadosreproducao.status, 'Confirmada'), isNull(dadosreproducao.deletedAt)))
+        .returning();
+      if (!cobertura) throw new BadRequestException('A cobertura não está mais confirmada.');
+      if (!ciclo) return { cobertura, cicloLactacao: null };
+      const [cicloLactacao] = await tx.insert(ciclolactacao).values(ciclo).returning();
+      if (!cicloLactacao) throw new InternalServerErrorException('Falha ao criar ciclo de lactação.');
+      return { cobertura, cicloLactacao };
+    });
+  }
 
   /**
    * Cria nova cobertura

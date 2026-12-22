@@ -128,22 +128,22 @@
 - Status:
   implementada
 
-## ALERTA-CORE-006 - Endpoints GET aplicam cache compartilhado do Nest Core stack
+## ALERTA-CORE-006 - Alertas verificam acesso sem cache HTTP
 
 - Contexto de negocio:
   Listagens de dashboard sao consultas repetidas e se beneficiam de cache curto.
 
 - Regra principal:
-  GET /alertas, GET /alertas/propriedade/:id_propriedade e GET /alertas/:id devem usar CacheInterceptor com TTL 30s.
+  Rotas de alerta não utilizam cache HTTP enquanto a autorização por propriedade for executada no controller.
 
 - Excecoes:
-  Endpoints mutantes (POST/PATCH/DELETE) nao usam cache.
+  Sem excecoes.
 
 - Erros esperados:
   Nao aplicavel.
 
 - Criterio de aceite:
-  Controller aplica @UseInterceptors(CacheInterceptor) e @CacheTTL(30) nos tres GETs.
+  Controller não aplica CacheInterceptor nas rotas de leitura; cada requisição valida ou filtra o escopo.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.controller.ts

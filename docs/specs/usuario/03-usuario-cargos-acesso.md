@@ -87,7 +87,7 @@
   ForbiddenException para tentativa cross-tenant.
 
 - Criterio de aceite:
-  No estado atual, updateCargo valida role e dominio de cargo, mas nao valida relacao por propriedade entre solicitante e usuario alvo.
+  updateCargo exige ao menos uma propriedade compartilhada antes de alterar o cargo. O cargo é global ao usuário, inclusive em outras propriedades; sua modelagem por conta permanece pendente.
 
 - Rastreabilidade para codigo e testes:
   src/modules/usuario/services/usuario.service.ts

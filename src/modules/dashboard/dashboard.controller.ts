@@ -3,11 +3,12 @@ import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
 import { PropertyExistsGuard } from '../../core/guards/property-exists.guard';
+import { DashboardPropertyAccessGuard } from './dashboard-property-access.guard';
 import { DashboardService } from './dashboard.service';
 import { DashboardStatsDto, DashboardLactacaoDto, DashboardProducaoMensalDto, DashboardReproducaoDto } from './dto';
 
 @ApiBearerAuth('JWT-auth')
-@UseGuards(SupabaseAuthGuard, PropertyExistsGuard)
+@UseGuards(SupabaseAuthGuard, PropertyExistsGuard, DashboardPropertyAccessGuard)
 @ApiTags('Dashboard')
 @Controller('dashboard')
 @UseInterceptors(CacheInterceptor)

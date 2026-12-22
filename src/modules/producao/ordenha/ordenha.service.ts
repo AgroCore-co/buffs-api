@@ -515,7 +515,7 @@ export class OrdenhaService implements ISoftDelete {
       if (!ciclo.idBufala) continue;
 
       const bufala = bufalasMap.get(ciclo.idBufala);
-      if (!bufala) continue;
+      if (!bufala || bufala.sexo !== 'F') continue;
 
       // 2. Calcular dias em lactação
       const diasEmLactacao = Math.floor((new Date().getTime() - new Date(ciclo.dtParto).getTime()) / (1000 * 60 * 60 * 24));

@@ -339,18 +339,22 @@ export class BufaloService implements ISoftDelete {
       throw new BadRequestException('Pai e mãe não podem ser o mesmo animal');
     }
 
-    // 3. Verificar se os pais não são descendentes do próprio búfalo (apenas em updates)
-    if (bufaloId && idPai) {
-      const descendentes = await this.bufaloRepo.findChildrenIds(bufaloId);
-      if (descendentes.includes(idPai)) {
-        throw new BadRequestException('Circularidade detectada: pai é descendente do búfalo');
-      }
-    }
-
-    if (bufaloId && idMae) {
-      const descendentes = await this.bufaloRepo.findChildrenIds(bufaloId);
-      if (descendentes.includes(idMae)) {
-        throw new BadRequestException('Circularidade detectada: mãe é descendente do búfalo');
+    // Percorre todas as gerações; o conjunto visitado evita laços em dados legados.
+    if (bufaloId && (idPai || idMae)) {
+      const pendentes = [bufaloId];
+      const visitados = new Set(pendentes);
+      while (pendentes.length) {
+        const atual = pendentes.shift()!;
+        const filhos = await this.bufaloRepo.findChildrenIds(atual);
+        for (const filho of filhos) {
+          if (filho === idPai || filho === idMae) {
+            throw new BadRequestException('Circularidade detectada: pai ou mãe é descendente do búfalo');
+          }
+          if (!visitados.has(filho)) {
+            visitados.add(filho);
+            pendentes.push(filho);
+          }
+        }
       }
     }
   }

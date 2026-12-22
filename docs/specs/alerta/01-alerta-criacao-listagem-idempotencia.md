@@ -102,7 +102,7 @@
   Operacao precisa filtrar rapidamente alertas relevantes para resposta diaria.
 
 - Regra principal:
-  findAll aceita tipo, antecedencia e incluirVistos e retorna pagina padronizada.
+  findAll aceita tipo, prioridade, antecedencia e incluirVistos e retorna página restrita às propriedades acessíveis.
 
 - Excecoes:
   Sem excecoes.
@@ -111,7 +111,7 @@
   500 para falha de count/find no repositorio.
 
 - Criterio de aceite:
-  Service monta filtros com dataInicio/dataFim quando antecedencia for informada e usa createPaginatedResponse.
+  Service monta filtros com dataInicio/dataFim quando antecedencia for informada; lista e contagem aplicam prioridade e escopo de propriedades.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.service.ts

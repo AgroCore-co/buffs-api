@@ -56,8 +56,22 @@ export class CoberturaService implements ISoftDelete {
     await this.authHelper.validatePropriedadeAccess(userId, idPropriedade);
   }
 
+  private async validarReceptora(idBufala: string | null | undefined, idPropriedade: string | null | undefined): Promise<void> {
+    if (!idBufala || !idPropriedade) {
+      throw new BadRequestException('A cobertura deve ter receptora e propriedade informadas.');
+    }
+    const animal = await this.databaseService.db.query.bufalo.findFirst({
+      where: (bufalo, { eq, and, isNull }) => and(eq(bufalo.idBufalo, idBufala), isNull(bufalo.deletedAt)),
+      columns: { sexo: true, idPropriedade: true },
+    });
+    if (!animal || animal.sexo !== 'F' || animal.idPropriedade !== idPropriedade) {
+      throw new BadRequestException('A receptora deve ser uma búfala pertencente à propriedade informada.');
+    }
+  }
+
   async create(dto: CreateCoberturaDto, user: any) {
     await this.validarOwnership(user, dto.idPropriedade);
+    await this.validarReceptora(dto.idBufala, dto.idPropriedade);
     let idDoadoraDerivada: string | undefined;
 
     // ============================================================
@@ -256,6 +270,10 @@ export class CoberturaService implements ISoftDelete {
 
     if (dto.idPropriedade && dto.idPropriedade !== cobertura.idPropriedade) {
       await this.validarOwnership(user, dto.idPropriedade);
+    }
+
+    if (dto.idBufala !== undefined || dto.idPropriedade !== undefined) {
+      await this.validarReceptora(dto.idBufala ?? cobertura.idBufala, dto.idPropriedade ?? cobertura.idPropriedade);
     }
 
     // Validar se pode atualizar tipo_parto
@@ -492,41 +510,25 @@ export class CoberturaService implements ISoftDelete {
       throw new BadRequestException('Apenas coberturas confirmadas (prenhez confirmada) podem ter parto registrado.');
     }
 
-    // 2. Atualizar cobertura com dados do parto usando repository
-    const coberturaAtualizada = await this.coberturaRepo.update(id_repro, {
-      tipo_parto: dto.tipo_parto,
-      status: 'Concluída',
-    });
+    await this.validarReceptora(cobertura.idBufala, cobertura.idPropriedade);
 
-    if (!coberturaAtualizada) {
-      throw new InternalServerErrorException('Falha ao atualizar cobertura');
-    }
+    const criarCiclo = dto.criar_ciclo_lactacao !== false && (dto.tipo_parto === 'Normal' || dto.tipo_parto === 'Cesárea');
+    const padraoDias = dto.padrao_dias_lactacao || 305;
+    const dataSecagem = new Date(dto.dt_parto);
+    dataSecagem.setUTCDate(dataSecagem.getUTCDate() + padraoDias);
+    const cicloData = criarCiclo ? {
+      idBufala: cobertura.idBufala,
+      idPropriedade: cobertura.idPropriedade,
+      dtParto: dto.dt_parto,
+      padraoDias,
+      dtSecagemPrevista: dataSecagem.toISOString().slice(0, 10),
+      status: 'Em Lactação',
+      observacao: dto.observacao || `Ciclo criado automaticamente a partir do parto registrado em ${new Date().toLocaleDateString()}`,
+    } : null;
+    const { cobertura: coberturaAtualizada, cicloLactacao } = await this.coberturaRepo.registrarParto(id_repro, dto.tipo_parto, cicloData);
 
-    let cicloLactacao: any = null;
-
-    // 3. Criar ciclo de lactação automaticamente (apenas para partos normais e cesárea)
-    if (dto.criar_ciclo_lactacao !== false && (dto.tipo_parto === 'Normal' || dto.tipo_parto === 'Cesárea')) {
-      const cicloData = {
-        idBufala: cobertura.idBufala,
-        idPropriedade: cobertura.idPropriedade,
-        dtParto: dto.dt_parto,
-        padraoDias: dto.padrao_dias_lactacao || 305,
-        observacao: dto.observacao || `Ciclo criado automaticamente a partir do parto registrado em ${new Date().toLocaleDateString()}`,
-      };
-
-      const { ciclolactacao } = await import('../../../database/schema');
-      const ciclos = await this.databaseService.db.insert(ciclolactacao).values(cicloData).returning();
-      const ciclo = ciclos[0];
-
-      if (!ciclo) {
-        this.logger.warn('Falha ao criar ciclo de lactação após registrar parto', {
-          module: 'CoberturaService',
-          method: 'registrarParto',
-          id_repro,
-        });
-      } else {
-        cicloLactacao = ciclo;
-
+    if (cicloLactacao) {
+        const ciclo = cicloLactacao;
         // 4. CRIAR ALERTA AUTOMÁTICO PARA SECAGEM (60 dias antes do previsto)
         try {
           const dtParto = new Date(dto.dt_parto);
@@ -606,7 +608,6 @@ export class CoberturaService implements ISoftDelete {
             id_repro,
           });
         }
-      }
     }
 
     return {

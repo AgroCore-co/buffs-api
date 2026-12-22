@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
-import { eq, and, gte, lte, count, desc, sql } from 'drizzle-orm';
+import { eq, and, gte, lt, isNull, count, desc, sql } from 'drizzle-orm';
 import { propriedade, bufalo, ciclolactacao, lote, usuariopropriedade, dadoslactacao, dadosreproducao } from '../../../database/schema';
 
 /**
@@ -145,7 +145,7 @@ export class DashboardRepositoryDrizzle {
   async buscarOrdenhasPorPeriodo(id_propriedade: string, dataInicio: string, dataFim: string) {
     try {
       return await this.databaseService.db.query.dadoslactacao.findMany({
-        where: and(eq(dadoslactacao.idPropriedade, id_propriedade), gte(dadoslactacao.dtOrdenha, dataInicio), lte(dadoslactacao.dtOrdenha, dataFim)),
+        where: and(eq(dadoslactacao.idPropriedade, id_propriedade), gte(dadoslactacao.dtOrdenha, dataInicio), lt(dadoslactacao.dtOrdenha, dataFim), isNull(dadoslactacao.deletedAt)),
         columns: {
           dtOrdenha: true,
           qtOrdenha: true,

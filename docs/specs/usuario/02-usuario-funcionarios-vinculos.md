@@ -191,7 +191,7 @@
   Nao aplicavel.
 
 - Criterio de aceite:
-  No estado atual, fluxos de vincular/desvincular nao chamam invalidarCachePropriedades.
+  Cadastro de funcionário e desvínculo chamam invalidarCachePropriedades; outros fluxos de vínculo ainda exigem revisão.
 
 - Rastreabilidade para codigo e testes:
   src/core/services/auth-helper.service.ts

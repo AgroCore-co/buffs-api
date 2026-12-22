@@ -207,9 +207,17 @@ export class LactacaoService implements ISoftDelete {
     }
   }
 
+  private async validarAnimalDoCiclo(idBufala: string, idPropriedade: string) {
+    const animal = await this.bufaloRepository.findById(idBufala);
+    if (!animal || animal.sexo !== 'F' || animal.idPropriedade !== idPropriedade) {
+      throw new BadRequestException('O ciclo exige uma búfala pertencente à propriedade informada.');
+    }
+  }
+
   async create(dto: CreateCicloLactacaoDto, user: any) {
     const idUsuario = await this.authHelper.getUserId(user);
     await this.authHelper.validatePropriedadeAccess(idUsuario, dto.idPropriedade);
+    await this.validarAnimalDoCiclo(dto.idBufala, dto.idPropriedade);
 
     this.logger.log('Iniciando criação de ciclo de lactação', {
       module: 'LactacaoService',
@@ -400,6 +408,17 @@ export class LactacaoService implements ISoftDelete {
     });
 
     const current = await this.findOne(id_ciclo_lactacao, user);
+
+    if (dto.idBufala !== undefined || dto.idPropriedade !== undefined) {
+      const idPropriedade = dto.idPropriedade ?? current.idPropriedade;
+      const idBufala = dto.idBufala ?? current.idBufala;
+      if (!idPropriedade || !idBufala) {
+        throw new BadRequestException('O ciclo deve ter búfala e propriedade informadas.');
+      }
+      const idUsuario = await this.authHelper.getUserId(user);
+      await this.authHelper.validatePropriedadeAccess(idUsuario, idPropriedade);
+      await this.validarAnimalDoCiclo(idBufala, idPropriedade);
+    }
 
     const dt_parto = dto.dtParto ?? current.dtParto;
     const padrao_dias = dto.padraoDias ?? current.padraoDias;

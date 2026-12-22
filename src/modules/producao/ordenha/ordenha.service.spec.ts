@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { AlertasService } from '../../alerta/alerta.service';
@@ -8,6 +8,8 @@ import { BufaloRepositoryDrizzle } from '../../rebanho/bufalo/repositories/bufal
 import { LactacaoRepositoryDrizzle } from '../lactacao/repositories';
 import { OrdenhaRepositoryDrizzle } from './repositories';
 import { OrdenhaService } from './ordenha.service';
+import { CreateDadosLactacaoDto } from './dto/create-ordenha.dto';
+import { OrdenhaController } from './ordenha.controller';
 
 describe('OrdenhaService', () => {
   let service: OrdenhaService;
@@ -84,5 +86,35 @@ describe('OrdenhaService', () => {
       hasNextPage: false,
       hasPrevPage: true,
     });
+  });
+
+  it('não apresenta macho com ciclo ativo entre fêmeas em lactação', async () => {
+    const ciclos = {
+      listarPorPropriedade: jest.fn<any>().mockResolvedValue({ registros: [{ idBufala: 'macho', idCicloLactacao: 'ciclo', status: 'Em Lactação' }] }),
+      contarPorBufalas: jest.fn<any>().mockResolvedValue(new Map()),
+    };
+    const animais = { findActiveByIdsWithDetails: jest.fn<any>().mockResolvedValue([{ idBufalo: 'macho', sexo: 'M' }]) };
+    (repository as any).obterEstatisticasPorCiclos = jest.fn<any>().mockResolvedValue(new Map());
+    const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn() };
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, {} as any, logger as any);
+
+    await expect(sut.findFemeasEmLactacao('prop-1', {})).resolves.toEqual([]);
+  });
+
+  it('valida e grava ordenha para ciclo existente com UUID v5', async () => {
+    const idCiclo = '00e5e8a5-4aaf-5d32-a50f-ba69be274552';
+    const idBufala = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
+    const payload = { idBufala, idPropriedade: idBufala, idCicloLactacao: idCiclo, qtOrdenha: 6.9, periodo: 'T', dtOrdenha: '2025-12-22T10:00:00Z' };
+    const pipe = new ValidationPipe({ transform: true });
+    const dto = await pipe.transform(payload, { type: 'body', metatype: CreateDadosLactacaoDto });
+    const ciclos = { buscarPorId: jest.fn<any>().mockResolvedValue({ idBufala, idPropriedade: idBufala, status: 'Em Lactação' }) };
+    const animais = { findById: jest.fn<any>().mockResolvedValue({ idBufalo: idBufala }) };
+    (repository as any).criar = jest.fn<any>().mockResolvedValue({ idLact: 'nova', idCicloLactacao: idCiclo });
+    const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn(), logApiRequest: jest.fn() };
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, {} as any, logger as any);
+    const controller = new OrdenhaController(sut, logger as any);
+    await expect(controller.create(dto, {})).resolves.toMatchObject({ idCicloLactacao: idCiclo });
+    expect(repository.criar).toHaveBeenCalledWith(expect.objectContaining({ idCicloLactacao: idCiclo }), 'user-ordenha');
+    await expect(pipe.transform({ ...payload, idCicloLactacao: 'abc' }, { type: 'body', metatype: CreateDadosLactacaoDto })).rejects.toBeInstanceOf(BadRequestException);
   });
 });

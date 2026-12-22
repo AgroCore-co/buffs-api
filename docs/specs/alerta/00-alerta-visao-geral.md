@@ -127,7 +127,7 @@
   Em ambiente multi-tenant, autenticacao isolada nao garante por si so que o usuario tenha vinculo com a propriedade consultada.
 
 - Regra principal:
-  Endpoints por propriedade devem validar ownership com helper central do Core antes de listar/processar alertas.
+  Endpoints devem restringir alertas às propriedades acessíveis ao usuário. Criação e operações por ID validam a propriedade; listagens global e por animal filtram dados e contagens pelo escopo.
 
 - Excecoes:
   Sem excecoes.
@@ -136,10 +136,12 @@
   404 quando o usuario nao possui vinculo com a propriedade consultada/processada.
 
 - Criterio de aceite:
-  Os fluxos findByPropriedade e verificarAlertas chamam validatePropertyAccess, que usa AuthHelperService.getUserId e AuthHelperService.validatePropriedadeAccess.
+  Criação, consulta, atualização e remoção verificam acesso; listas global e por animal incluem apenas propriedades acessíveis. O animal informado na criação deve pertencer à propriedade. As rotas não usam cache HTTP.
 
 - Rastreabilidade para codigo e testes:
   src/modules/alerta/alerta.controller.ts
+  src/modules/alerta/alerta.controller.spec.ts
+  src/modules/alerta/repositories/alerta.repository.drizzle.spec.ts
   src/core/services/auth-helper.service.ts
 
 - Status:

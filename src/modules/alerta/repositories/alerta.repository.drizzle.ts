@@ -122,9 +122,10 @@ export class AlertaRepositoryDrizzle {
   /**
    * Busca todos os alertas com filtros e paginação
    */
-  async findAll(filters: { nicho?: string; visto?: boolean; dataInicio?: string; dataFim?: string; limit: number; offset: number }) {
+  async findAll(filters: { propriedades: string[]; prioridade?: string; nicho?: string; visto?: boolean; dataInicio?: string; dataFim?: string; limit: number; offset: number }) {
     try {
-      const conditions: SQL[] = [];
+      const conditions: SQL[] = [inArray(alertas.idPropriedade, filters.propriedades)];
+      if (filters.prioridade) conditions.push(eq(alertas.prioridade, filters.prioridade));
 
       if (filters.nicho) {
         conditions.push(eq(alertas.nicho, filters.nicho));
@@ -161,9 +162,10 @@ export class AlertaRepositoryDrizzle {
   /**
    * Conta total de alertas com filtros
    */
-  async countAll(filters: { nicho?: string; visto?: boolean; dataInicio?: string; dataFim?: string }) {
+  async countAll(filters: { propriedades: string[]; prioridade?: string; nicho?: string; visto?: boolean; dataInicio?: string; dataFim?: string }) {
     try {
-      const conditions: SQL[] = [];
+      const conditions: SQL[] = [inArray(alertas.idPropriedade, filters.propriedades)];
+      if (filters.prioridade) conditions.push(eq(alertas.prioridade, filters.prioridade));
 
       if (filters.nicho) {
         conditions.push(eq(alertas.nicho, filters.nicho));
@@ -275,6 +277,7 @@ export class AlertaRepositoryDrizzle {
    * Busca alertas de um animal específico com filtros e paginação
    */
   async findByAnimal(filters: {
+    propriedades: string[];
     animalId: string;
     visto?: boolean;
     nichos?: string[];
@@ -283,7 +286,7 @@ export class AlertaRepositoryDrizzle {
     offset: number;
   }) {
     try {
-      const conditions = [eq(alertas.animalId, filters.animalId)];
+      const conditions = [eq(alertas.animalId, filters.animalId), inArray(alertas.idPropriedade, filters.propriedades)];
 
       if (filters.visto !== undefined) {
         conditions.push(eq(alertas.visto, filters.visto));
@@ -322,9 +325,9 @@ export class AlertaRepositoryDrizzle {
   /**
    * Conta alertas de um animal específico com filtros
    */
-  async countByAnimal(filters: { animalId: string; visto?: boolean; nichos?: string[]; prioridade?: string }) {
+  async countByAnimal(filters: { propriedades: string[]; animalId: string; visto?: boolean; nichos?: string[]; prioridade?: string }) {
     try {
-      const conditions = [eq(alertas.animalId, filters.animalId)];
+      const conditions = [eq(alertas.animalId, filters.animalId), inArray(alertas.idPropriedade, filters.propriedades)];
 
       if (filters.visto !== undefined) {
         conditions.push(eq(alertas.visto, filters.visto));

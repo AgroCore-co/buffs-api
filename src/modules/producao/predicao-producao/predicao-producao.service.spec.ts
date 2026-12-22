@@ -4,12 +4,15 @@ import { ConfigService } from '@nestjs/config';
 import { of } from 'rxjs';
 import { CacheService } from '../../../core/cache/cache.service';
 import { PredicaoProducaoService } from './predicao-producao.service';
+import { GenealogiaService } from '../../reproducao/genealogia/genealogia.service';
+import { NotFoundException } from '@nestjs/common';
 
 describe('PredicaoProducaoService', () => {
   let service: PredicaoProducaoService;
   let httpService: jest.Mocked<HttpService>;
   let configService: jest.Mocked<ConfigService>;
   let cacheService: jest.Mocked<CacheService>;
+  let genealogiaService: jest.Mocked<GenealogiaService>;
 
   const buildResposta = (idFemea: string, litros = 1200) => ({
     idFemea,
@@ -37,7 +40,15 @@ describe('PredicaoProducaoService', () => {
       set: jest.fn(),
     } as unknown as jest.Mocked<CacheService>;
 
-    service = new PredicaoProducaoService(httpService, configService, cacheService);
+    genealogiaService = { buildTree: jest.fn<any>().mockResolvedValue({}) } as unknown as jest.Mocked<GenealogiaService>;
+    service = new PredicaoProducaoService(httpService, configService, cacheService, genealogiaService);
+  });
+
+  it('nega acesso antes de consultar o cache ou a IA', async () => {
+    genealogiaService.buildTree.mockRejectedValue(new NotFoundException());
+    await expect(service.predizerProducaoIndividual('animal', 'user-1')).rejects.toBeInstanceOf(NotFoundException);
+    expect(cacheService.get).not.toHaveBeenCalled();
+    expect(httpService.post).not.toHaveBeenCalled();
   });
 
   it('deve retornar predição do cache quando houver HIT', async () => {

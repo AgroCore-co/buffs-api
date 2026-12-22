@@ -385,6 +385,7 @@ export class BufaloRepositoryDrizzle {
           brinco: true,
           nome: true,
           dtNascimento: true,
+          sexo: true,
         },
         with: {
           raca: {

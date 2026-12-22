@@ -32,7 +32,7 @@
   Cobertura em femea inapta aumenta risco sanitario e reduz taxa de sucesso.
 
 - Regra principal:
-  Para idBufala, o fluxo valida: animal ativo, ausencia de gestacao em andamento, idade minima, idade maxima e intervalo entre partos.
+  Para idBufala, o fluxo valida que a receptora é uma fêmea da propriedade, está ativa e atende às regras atuais de gestação, idade e intervalo entre partos. Ao alterar a receptora ou a propriedade, a associação também é validada.
 
 - Excecoes:
   Sem excecoes.
@@ -41,11 +41,12 @@
   BadRequestException quando qualquer validacao falhar.
 
 - Criterio de aceite:
-  CoberturaService chama CoberturaValidatorDrizzle antes de inserir registro.
+  CoberturaService valida sexo e propriedade da receptora e chama CoberturaValidatorDrizzle antes de inserir registro. Alterações de receptora ou propriedade incompatíveis são rejeitadas.
 
 - Rastreabilidade para codigo e testes:
   src/modules/reproducao/cobertura/cobertura.service.ts
   src/modules/reproducao/cobertura/validators/cobertura.validator.drizzle.ts
+  src/modules/reproducao/cobertura/cobertura.service.spec.ts
 
 - Status:
   implementada
@@ -108,17 +109,17 @@
   O fechamento do evento reprodutivo precisa atualizar estado da cobertura e iniciar manejo de lactacao.
 
 - Regra principal:
-  Endpoint registrarParto exige cobertura "Confirmada", atualiza para "Concluida" e registra tipo_parto. Em partos "Normal" ou "Cesarea", o fluxo pode criar ciclo de lactacao e alerta automatico de secagem.
+  Endpoint registrarParto exige cobertura "Confirmada" e receptora fêmea da propriedade. Atualiza para "Concluída" e registra tipo_parto. Em partos "Normal" ou "Cesárea", pode criar ciclo de lactação na mesma transação, com previsão de secagem e alerta automático após a gravação.
 
 - Excecoes:
-  Em "Aborto", nao cria ciclo de lactacao.
+  Em "Aborto" ou quando a criação de ciclo é desativada, não cria ciclo. Falha de alerta não desfaz o parto.
 
 - Erros esperados:
   - BadRequestException se cobertura nao estiver "Confirmada".
-  - InternalServerErrorException se falhar atualizacao da cobertura.
+  - Erro de persistência interrompe a transação, sem conclusão parcial da cobertura ou ciclo.
 
 - Criterio de aceite:
-  Fluxo retorna cobertura atualizada e, quando aplicavel, ciclo_lactacao e mensagem de alerta agendado.
+  Cobertura e ciclo são persistidos atomicamente; o ciclo tem status Em Lactação e data de secagem prevista. A cobertura é atualizada apenas se ainda estiver confirmada.
 
 - Rastreabilidade para codigo e testes:
   src/modules/reproducao/cobertura/cobertura.controller.ts

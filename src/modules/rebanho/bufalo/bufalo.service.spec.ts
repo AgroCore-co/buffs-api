@@ -224,6 +224,13 @@ describe('BufaloService', () => {
       await expect(service.update(bufaloId, { idMae: descendenteId }, mockUser)).rejects.toThrow(BadRequestException);
     });
 
+    it('deve rejeitar neto como pai para evitar ciclo indireto', async () => {
+      bufaloRepo.findById.mockResolvedValue({ idBufalo: 'avo', idPropriedade: mockPropriedadeId, idPai: null, idMae: null } as any);
+      bufaloRepo.findChildrenIds.mockImplementation(async (id) => ({ avo: ['filho'], filho: ['neto'], neto: [] })[id] ?? []);
+      await expect(service.update('avo', { idPai: 'neto' }, mockUser)).rejects.toThrow(BadRequestException);
+      expect(bufaloRepo.update).not.toHaveBeenCalled();
+    });
+
     it('deve aceitar genealogia válida', async () => {
       const createDto = {
         nome: 'Cria',

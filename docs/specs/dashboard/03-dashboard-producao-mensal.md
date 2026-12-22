@@ -6,7 +6,7 @@
   Acompanhamento de tendencia produtiva exige consolidacao por mes.
 
 - Regra principal:
-  Service deve buscar ordenhas no intervalo anual e agrupar por YYYY-MM, consolidando total de litros, bufalas unicas e dias com ordenha.
+  Service deve buscar ordenhas não removidas no intervalo anual [1º de janeiro, 1º de janeiro do ano seguinte) e agrupar por YYYY-MM, consolidando total de litros, bufalas unicas e dias com ordenha.
 
 - Excecoes:
   Sem excecoes.
@@ -44,6 +44,7 @@
 
 - Rastreabilidade para codigo e testes:
   src/modules/dashboard/dashboard.service.ts
+  src/modules/dashboard/dashboard.service.spec.ts
 
 - Status:
   implementada
@@ -57,7 +58,7 @@
   variacao_percentual deve ser calculada por ((mes_atual - mes_anterior) / mes_anterior) * 100, com fallback para 0 quando mes anterior for zero.
 
 - Excecoes:
-  Quando nao houver dados no ano, mes de referencia atual segue mes corrente se ano atual, senao dezembro.
+  Quando nao houver dados no ano, mes de referencia atual segue mes corrente se ano atual, senao dezembro. Se o mês de referência for janeiro, a comparação consulta dezembro do ano anterior.
 
 - Erros esperados:
   Nao aplicavel.
@@ -67,6 +68,7 @@
 
 - Rastreabilidade para codigo e testes:
   src/modules/dashboard/dashboard.service.ts
+  src/modules/dashboard/dashboard.service.spec.ts
 
 - Status:
   implementada

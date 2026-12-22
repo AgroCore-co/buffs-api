@@ -85,11 +85,12 @@
   403/404 quando usuario nao tiver acesso a propriedade.
 
 - Criterio de aceite:
-  Nao ha validacao explicita de ownership no modulo; apenas autenticacao e existencia da propriedade.
+  DashboardPropertyAccessGuard valida o usuário e o acesso à propriedade antes do interceptor de cache.
 
 - Rastreabilidade para codigo e testes:
   src/modules/dashboard/dashboard.controller.ts
-  src/modules/dashboard/dashboard.service.ts
+  src/modules/dashboard/dashboard-property-access.guard.ts
+  src/modules/dashboard/dashboard.access.spec.ts
 
 - Status:
-  parcial
+  implementada

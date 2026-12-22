@@ -129,10 +129,10 @@
   Sem excecoes.
 
 - Erros esperados:
-  No estado atual, usuario autenticado pode consultar status de job apenas com jobId, sem validacao explicita de propriedade.
+  O ETL deve negar consulta de job fora do escopo do usuário; sua implementação não está neste workspace para verificação.
 
 - Criterio de aceite:
-  DataIngestionJobController usa apenas jobId em rota global e DataIngestionService.getJobStatus nao recebe contexto de usuario/propriedade.
+  Controller resolve usuário interno e serviço o encaminha ao ETL; a API não verifica localmente a propriedade ou o proprietário do job.
 
 - Rastreabilidade para codigo e testes:
   src/modules/data-ingestion/controllers/data-ingestion.controller.ts

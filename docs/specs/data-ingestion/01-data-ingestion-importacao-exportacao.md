@@ -197,13 +197,13 @@
 - Status:
   implementada
 
-## DING-PIPE-009 - Consulta de status de job depende apenas de jobId
+## DING-PIPE-009 - Consulta de status encaminha job e usuário ao ETL
 
 - Contexto de negocio:
   Status assicrono permite acompanhar progresso de importacoes longas.
 
 - Regra principal:
-  API deve encaminhar jobId para o ETL e retornar status, progresso e resultado do processamento.
+  API deve encaminhar jobId e identificador do usuário ao ETL e retornar status, progresso e resultado do processamento.
 
 - Excecoes:
   Sem excecoes.
@@ -212,7 +212,7 @@
   503 em indisponibilidade do ETL.
 
 - Criterio de aceite:
-  DataIngestionJobController chama service.getJobStatus(jobId), que delega para etlClient.getJobStatus(jobId).
+  DataIngestionJobController resolve o usuário e chama service.getJobStatus(jobId, userId), que encaminha usuarioId ao ETL. A autorização efetiva depende do ETL.
 
 - Rastreabilidade para codigo e testes:
   src/modules/data-ingestion/controllers/data-ingestion.controller.ts

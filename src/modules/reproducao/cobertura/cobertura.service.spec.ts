@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { CacheService } from '../../../core/cache/cache.service';
 import { DatabaseService } from '../../../core/database/database.service';
@@ -13,12 +13,14 @@ describe('CoberturaService', () => {
   let service: CoberturaService;
   let authHelper: jest.Mocked<AuthHelperService>;
   let coberturaRepo: jest.Mocked<CoberturaRepositoryDrizzle>;
+  let buscarAnimal: jest.Mock<any>;
 
   const user = { email: 'cobertura@example.com' };
 
   beforeEach(() => {
+    buscarAnimal = jest.fn<any>();
     const databaseService = {
-      db: {},
+      db: { query: { bufalo: { findFirst: buscarAnimal } } },
     } as unknown as jest.Mocked<DatabaseService>;
 
     authHelper = {
@@ -55,6 +57,10 @@ describe('CoberturaService', () => {
     coberturaRepo = {
       findByPropriedades: jest.fn(),
       findByPropriedade: jest.fn(),
+      findById: jest.fn(),
+      create: jest.fn(),
+      update: jest.fn(),
+      registrarParto: jest.fn(),
     } as unknown as jest.Mocked<CoberturaRepositoryDrizzle>;
 
     const cacheService = {
@@ -103,5 +109,45 @@ describe('CoberturaService', () => {
 
     await expect(service.findByPropriedade('prop-1', { page: 1, limit: 10 }, user)).rejects.toThrow(NotFoundException);
     expect(coberturaRepo.findByPropriedade).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['macho', { sexo: 'M', idPropriedade: 'prop-1' }],
+    ['de outra propriedade', { sexo: 'F', idPropriedade: 'prop-2' }],
+    ['inexistente', undefined],
+  ])('rejeita receptora %s na criação', async (_descricao, animal) => {
+    buscarAnimal.mockResolvedValue(animal);
+    await expect(service.create({ idBufala: 'animal', idPropriedade: 'prop-1', dtEvento: '2025-01-01', tipoInseminacao: 'IA', idSemen: 'material' }, user)).rejects.toBeInstanceOf(BadRequestException);
+    expect(coberturaRepo.create).not.toHaveBeenCalled();
+  });
+
+  it('rejeita alteração para receptora de outra propriedade', async () => {
+    coberturaRepo.findById.mockResolvedValue({ idBufala: 'antiga', idPropriedade: 'prop-1' } as any);
+    buscarAnimal.mockResolvedValue({ sexo: 'F', idPropriedade: 'prop-2' });
+    await expect(service.update('cobertura', { idBufala: 'outra' }, user)).rejects.toBeInstanceOf(BadRequestException);
+    expect(coberturaRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('rejeita parto de receptora inválida antes de modificar a cobertura', async () => {
+    coberturaRepo.findById.mockResolvedValue({ idBufala: 'animal', idPropriedade: 'prop-1', status: 'Confirmada' } as any);
+    buscarAnimal.mockResolvedValue({ sexo: 'M', idPropriedade: 'prop-1' });
+    await expect(service.registrarParto('cobertura', { tipo_parto: 'Normal', dt_parto: '2025-01-01' }, user)).rejects.toBeInstanceOf(BadRequestException);
+    expect(coberturaRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('registra parto normal com ciclo e previsão de secagem', async () => {
+    coberturaRepo.findById.mockResolvedValue({ idBufala: 'animal', idPropriedade: 'prop-1', status: 'Confirmada' } as any);
+    buscarAnimal.mockResolvedValueOnce({ sexo: 'F', idPropriedade: 'prop-1' }).mockResolvedValueOnce(null);
+    coberturaRepo.registrarParto.mockResolvedValue({ cobertura: { status: 'Concluída' }, cicloLactacao: { idCicloLactacao: 'ciclo' } } as any);
+    await service.registrarParto('cobertura', { tipo_parto: 'Normal', dt_parto: '2025-01-01', padrao_dias_lactacao: 305 }, user);
+    expect(coberturaRepo.registrarParto).toHaveBeenCalledWith('cobertura', 'Normal', expect.objectContaining({ idBufala: 'animal', dtSecagemPrevista: '2025-11-02', status: 'Em Lactação' }));
+  });
+
+  it('registra aborto sem criar ciclo de lactação', async () => {
+    coberturaRepo.findById.mockResolvedValue({ idBufala: 'animal', idPropriedade: 'prop-1', status: 'Confirmada' } as any);
+    buscarAnimal.mockResolvedValue({ sexo: 'F', idPropriedade: 'prop-1' });
+    coberturaRepo.registrarParto.mockResolvedValue({ cobertura: { status: 'Concluída' }, cicloLactacao: null } as any);
+    await service.registrarParto('cobertura', { tipo_parto: 'Aborto', dt_parto: '2025-01-01' }, user);
+    expect(coberturaRepo.registrarParto).toHaveBeenCalledWith('cobertura', 'Aborto', null);
   });
 });

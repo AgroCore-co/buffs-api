@@ -87,7 +87,7 @@
   403/404 quando usuario tentar operar registros fora de seu escopo.
 
 - Criterio de aceite:
-  No estado atual, metodos findAll/findOne/update/updateCargo nao validam ownership por propriedade.
+  findAll filtra usuários por propriedades e updateCargo exige propriedade compartilhada. findOne, update e remove ainda não validam o escopo do alvo; remoção também afeta a identidade global.
 
 - Rastreabilidade para codigo e testes:
   src/modules/usuario/controller/usuario.controller.ts

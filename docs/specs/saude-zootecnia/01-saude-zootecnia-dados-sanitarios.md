@@ -98,7 +98,7 @@
 - Status:
   implementada
 
-## SZO-SAN-005 - Restore usa busca que ignora registros removidos
+## SZO-SAN-005 - Restore consulta registros removidos
 
 - Contexto de negocio:
   Restauracao de soft delete precisa localizar o registro inclusive quando estiver removido.
@@ -110,19 +110,19 @@
   Sem excecoes.
 
 - Erros esperados:
-  No estado atual, restore pode retornar not found porque findById filtra deletedAt nulo.
+  NotFoundException para registro inexistente; BadRequestException quando não estiver removido.
 
 - Criterio de aceite:
-  Service.restore chama repository.findById, e repository.findById consulta somente registros ativos.
+  Service.restore chama repository.findByIdIncludingDeleted antes de restaurar.
 
 - Rastreabilidade para codigo e testes:
   src/modules/saude-zootecnia/dados-sanitarios/dados-sanitarios.service.ts
   src/modules/saude-zootecnia/dados-sanitarios/repositories/dados-sanitarios.repository.drizzle.ts
 
 - Status:
-  parcial
+  implementada
 
-## SZO-SAN-006 - Ownership por propriedade nao usa helper central de autorizacao
+## SZO-SAN-006 - Consulta por propriedade valida o acesso
 
 - Contexto de negocio:
   Endpoints por propriedade devem respeitar escopo de acesso do usuario autenticado.
@@ -134,10 +134,10 @@
   Sem excecoes.
 
 - Erros esperados:
-  No estado atual, findByPropriedade executa consulta por id_propriedade sem validacao explicita de escopo de usuario.
+  Acesso negado quando o usuário não está vinculado à propriedade.
 
 - Criterio de aceite:
-  Service/controller nao usam AuthHelperService/PropertyExistsGuard no fluxo por propriedade.
+  A consulta por propriedade chama AuthHelperService.validatePropriedadeAccess.
 
 - Rastreabilidade para codigo e testes:
   src/modules/saude-zootecnia/dados-sanitarios/dados-sanitarios.controller.ts
@@ -146,4 +146,4 @@
   src/core/guards/property-exists.guard.ts
 
 - Status:
-  parcial
+  implementada

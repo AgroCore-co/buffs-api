@@ -19,10 +19,9 @@ import {
   ParseUUIDPipe,
   ParseBoolPipe,
   HttpCode,
-  UseInterceptors,
   HttpStatus,
+  NotFoundException,
 } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { AlertasService } from './alerta.service';
 import { CreateAlertaDto, PrioridadeAlerta, NichoAlerta } from './dto/create-alerta.dto';
 import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
@@ -31,6 +30,7 @@ import { PaginationDto } from '../../core/dto/pagination.dto';
 import { AlertasVerificacaoService } from './services/alertas-verificacao.service';
 import { AuthHelperService } from '../../core/services/auth-helper.service';
 import { User } from '../auth/decorators/user.decorator';
+import { BufaloRepositoryDrizzle } from './repositories/bufalo.repository.drizzle';
 
 @ApiBearerAuth('JWT-auth')
 @UseGuards(SupabaseAuthGuard)
@@ -41,6 +41,7 @@ export class AlertasController {
     private readonly alertasService: AlertasService,
     private readonly alertasVerificacaoService: AlertasVerificacaoService,
     private readonly authHelperService: AuthHelperService,
+    private readonly bufaloRepository: BufaloRepositoryDrizzle,
   ) {}
 
   // Este endpoint seria mais para testes ou criação manual,
@@ -69,13 +70,18 @@ export class AlertasController {
     status: 400,
     description: 'Dados inválidos fornecidos.',
   })
-  create(@Body() createAlertaDto: CreateAlertaDto) {
+  async create(@Body() createAlertaDto: CreateAlertaDto, @User() user: any) {
+    await this.validatePropertyAccess(createAlertaDto.id_propriedade, user);
+    if (createAlertaDto.animal_id) {
+      const animal = await this.bufaloRepository.buscarBufaloSimples(createAlertaDto.animal_id);
+      if (!animal || animal.idPropriedade !== createAlertaDto.id_propriedade) {
+        throw new BadRequestException('O animal deve pertencer à propriedade informada.');
+      }
+    }
     return this.alertasService.create(createAlertaDto);
   }
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(30)
   @ApiOperation({
     summary: 'Lista alertas com filtros avançados',
     description: `
@@ -121,21 +127,20 @@ export class AlertasController {
     status: 200,
     description: 'Lista de alertas retornada com paginação. Prioridades podem ter sido classificadas pela IA Gemini.',
   })
-  findAll(
+  async findAll(
     @Query('tipo') tipo?: string,
     @Query('prioridade') prioridade?: PrioridadeAlerta,
     @Query('antecedencia') antecendencia?: number,
     @Query('incluirVistos', new ParseBoolPipe({ optional: true })) incluirVistos?: boolean,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @User() user?: any,
   ) {
     const paginationDto: PaginationDto = { page, limit };
-    return this.alertasService.findAll(tipo, antecendencia, incluirVistos, paginationDto);
+    return this.alertasService.findAll(tipo, antecendencia, incluirVistos, paginationDto, await this.getUserProperties(user), prioridade);
   }
 
   @Get('propriedade/:id_propriedade')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(30)
   @ApiOperation({
     summary: 'Lista alertas por propriedade com filtros opcionais',
     description: `
@@ -201,8 +206,6 @@ export class AlertasController {
   }
 
   @Get('animal/:id_bufalo')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(30)
   @ApiOperation({
     summary: 'Lista alertas de um búfalo específico',
     description: `
@@ -248,22 +251,21 @@ export class AlertasController {
     status: 200,
     description: 'Lista de alertas do animal retornada com sucesso, com paginação e join bufalo.',
   })
-  findByAnimal(
+  async findByAnimal(
     @Param('id_bufalo', ParseUUIDPipe) id_bufalo: string,
     @Query('incluirVistos', new ParseBoolPipe({ optional: true })) incluirVistos?: boolean,
     @Query('nichos') nichos?: string | string[],
     @Query('prioridade') prioridade?: PrioridadeAlerta,
     @Query('page') page?: number,
     @Query('limit') limit?: number,
+    @User() user?: any,
   ) {
     const paginationDto: PaginationDto = { page, limit };
     const nichosArray = this.normalizarNichos(nichos);
-    return this.alertasService.findByAnimal(id_bufalo, incluirVistos, paginationDto, nichosArray, prioridade);
+    return this.alertasService.findByAnimal(id_bufalo, incluirVistos, paginationDto, nichosArray, prioridade, await this.getUserProperties(user));
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(30)
   @ApiOperation({
     summary: 'Busca alerta específico com detalhes completos',
     description: 'Retorna informações detalhadas de um alerta, incluindo se a prioridade foi classificada por IA.',
@@ -277,8 +279,8 @@ export class AlertasController {
     status: 404,
     description: 'Alerta não encontrado.',
   })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.alertasService.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.validateAlertAccess(id, user);
   }
 
   @Patch(':id/visto')
@@ -308,7 +310,8 @@ export class AlertasController {
     status: 404,
     description: 'Alerta não encontrado.',
   })
-  setVisto(@Param('id', ParseUUIDPipe) id: string, @Query('status', ParseBoolPipe) status: boolean) {
+  async setVisto(@Param('id', ParseUUIDPipe) id: string, @Query('status', ParseBoolPipe) status: boolean, @User() user: any) {
+    await this.validateAlertAccess(id, user);
     return this.alertasService.setVisto(id, status);
   }
 
@@ -327,7 +330,8 @@ export class AlertasController {
     status: 404,
     description: 'Alerta não encontrado.',
   })
-  remove(@Param('id', ParseUUIDPipe) id: string) {
+  async remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    await this.validateAlertAccess(id, user);
     return this.alertasService.remove(id);
   }
 
@@ -411,6 +415,19 @@ export class AlertasController {
   private async validatePropertyAccess(id_propriedade: string, user: any): Promise<void> {
     const userId = await this.authHelperService.getUserId(user);
     await this.authHelperService.validatePropriedadeAccess(userId, id_propriedade);
+  }
+
+  private async getUserProperties(user: any): Promise<string[]> {
+    const userId = await this.authHelperService.getUserId(user);
+    return this.authHelperService.getUserPropriedades(userId);
+  }
+
+  private async validateAlertAccess(id: string, user: any) {
+    const alerta = await this.alertasService.findOne(id);
+    const propriedadeId = alerta.idPropriedade;
+    if (!propriedadeId) throw new NotFoundException('Alerta não encontrado.');
+    await this.validatePropertyAccess(propriedadeId, user);
+    return alerta;
   }
 
   private normalizarNichos(nichos?: string | string[]): NichoAlerta[] | undefined {

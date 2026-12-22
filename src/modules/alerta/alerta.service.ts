@@ -12,6 +12,8 @@ import { AlertaCriadoPayload } from './interfaces/alerta-criado-payload.interfac
 import { getErrorMessage } from 'src/core/utils/error.utils';
 
 interface AlertaFilter {
+  propriedades: string[];
+  prioridade?: string;
   nicho?: string;
   visto?: boolean;
   dataInicio?: string;
@@ -30,6 +32,7 @@ interface AlertaPropriedadeFilter {
 }
 
 interface AlertaAnimalFilter {
+  propriedades: string[];
   animalId: string;
   visto?: boolean;
   nichos?: string[];
@@ -320,13 +323,15 @@ export class AlertasService {
    * @returns Resposta paginada contendo os alertas e metadados de paginação
    * @throws InternalServerErrorException - Se houver erro ao buscar ou contar alertas
    */
-  async findAll(tipo?: string, antecendencia?: number, incluirVistos = false, paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findAll(tipo?: string, antecendencia?: number, incluirVistos = false, paginationDto: PaginationDto = {}, propriedades: string[] = [], prioridade?: string): Promise<PaginatedResponse<any>> {
     try {
       const { page = 1, limit = 10 } = paginationDto;
       const { limit: limitValue, offset } = calculatePaginationParams(page, limit);
 
       // Preparar filtros
       const filters: AlertaFilter = {
+        propriedades,
+        prioridade,
         limit: limitValue,
         offset,
       };
@@ -489,12 +494,14 @@ export class AlertasService {
     paginationDto: PaginationDto = {},
     nichos?: string[],
     prioridade?: string,
+    propriedades: string[] = [],
   ): Promise<PaginatedResponse<any>> {
     try {
       const { page = 1, limit = 10 } = paginationDto;
       const { limit: limitValue, offset } = calculatePaginationParams(page, limit);
 
       const filters: AlertaAnimalFilter = {
+        propriedades,
         animalId: id_bufalo,
         limit: limitValue,
         offset,
