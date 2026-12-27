@@ -26,14 +26,23 @@ export class MedicamentosService implements ISoftDelete {
     await this.cacheService.del(this.getPropriedadeCacheKey(idPropriedade));
   }
 
-  async create(dto: CreateMedicacaoDto) {
+  private async validarAcesso(user: any, propriedade: string | null): Promise<void> {
+    if (!propriedade) throw new NotFoundException('Medicação não encontrada.');
+    const userId = await this.authHelper.getUserId(user);
+    await this.authHelper.validatePropriedadeAccess(userId, propriedade);
+  }
+
+  async create(dto: CreateMedicacaoDto, user: any) {
+    await this.validarAcesso(user, dto.idPropriedade);
     const data = await this.repository.createFromDto(dto);
     await this.invalidatePropriedadeCache(dto.idPropriedade);
     return formatDateFields(data);
   }
 
-  async findAll() {
-    const data = await this.repository.findAll();
+  async findAll(user: any) {
+    const userId = await this.authHelper.getUserId(user);
+    const propriedades = await this.authHelper.getUserPropriedades(userId);
+    const data = await this.repository.findAll(propriedades);
     return formatDateFieldsArray(data);
   }
 
@@ -51,23 +60,32 @@ export class MedicamentosService implements ISoftDelete {
     );
   }
 
-  async findOne(id_medicacao: string) {
+  async findOne(id_medicacao: string, user: any) {
     const data = await this.repository.findById(id_medicacao);
 
     if (!data) {
       throw new NotFoundException(`Medicação com ID ${id_medicacao} não encontrada.`);
     }
 
+    await this.validarAcesso(user, data.idPropriedade);
     return formatDateFields(data);
   }
 
-  async update(id_medicacao: string, dto: UpdateMedicacaoDto) {
+  async update(id_medicacao: string, dto: UpdateMedicacaoDto, user: any) {
     const existente = await this.repository.findById(id_medicacao);
 
     if (!existente) {
       throw new NotFoundException(`Medicação com ID ${id_medicacao} não encontrada.`);
     }
 
+    await this.validarAcesso(user, existente.idPropriedade);
+    if (dto.idPropriedade === null) throw new BadRequestException('A propriedade da medicação é obrigatória.');
+    if (dto.idPropriedade && dto.idPropriedade !== existente.idPropriedade) {
+      await this.validarAcesso(user, dto.idPropriedade);
+      if (await this.repository.possuiRegistrosSanitarios(id_medicacao)) {
+        throw new BadRequestException('Medicação vinculada a registros sanitários não pode mudar de propriedade.');
+      }
+    }
     const data = await this.repository.updateFromDto(id_medicacao, dto);
 
     await this.invalidatePropriedadeCache(existente.idPropriedade);
@@ -78,17 +96,18 @@ export class MedicamentosService implements ISoftDelete {
     return formatDateFields(data);
   }
 
-  async remove(id_medicacao: string) {
-    return this.softDelete(id_medicacao);
+  async remove(id_medicacao: string, user: any) {
+    return this.softDelete(id_medicacao, user);
   }
 
-  async softDelete(id: string) {
+  async softDelete(id: string, user: any) {
     const existente = await this.repository.findById(id);
 
     if (!existente) {
       throw new NotFoundException(`Medicação com ID ${id} não encontrada.`);
     }
 
+    await this.validarAcesso(user, existente.idPropriedade);
     const data = await this.repository.softDelete(id);
 
     await this.invalidatePropriedadeCache(existente.idPropriedade);
@@ -99,13 +118,14 @@ export class MedicamentosService implements ISoftDelete {
     };
   }
 
-  async restore(id: string) {
+  async restore(id: string, user: any) {
     const registro = await this.repository.findByIdIncludingDeleted(id);
 
     if (!registro) {
       throw new NotFoundException(`Medicação com ID ${id} não encontrada`);
     }
 
+    await this.validarAcesso(user, registro.idPropriedade);
     if (!registro.deletedAt) {
       throw new BadRequestException('Esta medicação não está removida');
     }
@@ -120,8 +140,10 @@ export class MedicamentosService implements ISoftDelete {
     };
   }
 
-  async findAllWithDeleted(): Promise<any[]> {
-    const data = await this.repository.findAllWithDeleted();
+  async findAllWithDeleted(user: any): Promise<any[]> {
+    const userId = await this.authHelper.getUserId(user);
+    const propriedades = await this.authHelper.getUserPropriedades(userId);
+    const data = await this.repository.findAllWithDeleted(propriedades);
     return formatDateFieldsArray(data);
   }
 }

@@ -13,7 +13,6 @@ import { NichoAlerta, PrioridadeAlerta } from '../../alerta/dto/create-alerta.dt
 import { ISoftDelete } from '../../../core/interfaces';
 import { DadosSanitariosRepositoryDrizzle } from './repositories';
 import { DatabaseService } from '../../../core/database/database.service';
-import { UserHelper } from '../../../core/utils';
 import { getErrorMessage } from '../../../core/utils/error.utils';
 import { bufalo } from 'src/database/schema';
 import { eq } from 'drizzle-orm';
@@ -28,6 +27,22 @@ export class DadosSanitariosService implements ISoftDelete {
     private readonly authHelper: AuthHelperService,
     @Optional() private readonly alertasService?: AlertasService,
   ) {}
+
+  private async validarAnimal(id: string | null, userId: string) {
+    if (!id) throw new NotFoundException('Animal não encontrado.');
+    const animal = await this.repository.findAnimal(id);
+    if (!animal?.idPropriedade) throw new NotFoundException('Animal não encontrado.');
+    await this.authHelper.validatePropriedadeAccess(userId, animal.idPropriedade);
+    return animal;
+  }
+
+  private async validarMedicacao(id: string | null, propriedadeId: string) {
+    if (!id) throw new BadRequestException('Medicação indisponível para a propriedade do animal.');
+    const medicacao = await this.repository.findMedicacaoById(id);
+    if (!medicacao || medicacao.deletedAt || medicacao.idPropriedade !== propriedadeId) {
+      throw new BadRequestException('Medicação indisponível para a propriedade do animal.');
+    }
+  }
 
   /**
    * Normaliza o nome da doença para o nome correto
@@ -44,15 +59,10 @@ export class DadosSanitariosService implements ISoftDelete {
    * O parâmetro 'auth_uuid' é o 'sub' (string UUID) vindo do controller.
    */
   async create(dto: CreateDadosSanitariosDto, auth_uuid: string) {
-    // 1. Validar se a medicação existe
-    const medicacao = await this.repository.findMedicacaoById(dto.idMedicao);
-
-    if (!medicacao) {
-      throw new BadRequestException(`Medicação com ID ${dto.idMedicao} não encontrada.`);
-    }
-
-    // 2. Buscar ID interno do usuário via helper
-    const internalUserId = await UserHelper.getInternalUserId(this.databaseService, auth_uuid);
+    const internalUserId = await this.authHelper.getUserId({ sub: auth_uuid });
+    const animal = await this.validarAnimal(dto.idBufalo, internalUserId);
+    if (animal.deletedAt) throw new BadRequestException('Animal removido não pode receber registro sanitário.');
+    await this.validarMedicacao(dto.idMedicao, animal.idPropriedade!);
 
     // 3. Normalizar o nome da doença antes de salvar
     const doencaNormalizada = this.normalizeDoenca(dto.doenca);
@@ -137,19 +147,21 @@ export class DadosSanitariosService implements ISoftDelete {
     return formatDateFields(data);
   }
 
-  async findAll(paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findAll(paginationDto: PaginationDto = {}, userId: string): Promise<PaginatedResponse<any>> {
     const { page = 1, limit = 10 } = paginationDto;
     const { offset } = calculatePaginationParams(page, limit);
 
-    const { data, total } = await this.repository.findAll(limit, offset);
+    const propriedades = await this.authHelper.getUserPropriedades(userId);
+    const { data, total } = await this.repository.findAll(limit, offset, propriedades);
 
     return createPaginatedResponse(formatDateFieldsArray(data), total, page, limit);
   }
 
-  async findByBufalo(id_bufalo: string, paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findByBufalo(id_bufalo: string, paginationDto: PaginationDto = {}, userId: string): Promise<PaginatedResponse<any>> {
     const { page = 1, limit = 10 } = paginationDto;
     const { offset } = calculatePaginationParams(page, limit);
 
+    await this.validarAnimal(id_bufalo, userId);
     const { data, total } = await this.repository.findByBufalo(id_bufalo, limit, offset);
 
     return createPaginatedResponse(formatDateFieldsArray(data), total, page, limit);
@@ -166,27 +178,26 @@ export class DadosSanitariosService implements ISoftDelete {
     return createPaginatedResponse(formatDateFieldsArray(data), total, page, limit);
   }
 
-  async findOne(id_sanit: string) {
+  async findOne(id_sanit: string, userId: string) {
     const data = await this.repository.findById(id_sanit);
 
     if (!data) {
       throw new NotFoundException(`Dado sanitário com ID ${id_sanit} não encontrado.`);
     }
 
+    await this.validarAnimal(data.idBufalo, userId);
     return formatDateFields(data);
   }
 
-  async update(id_sanit: string, dto: UpdateDadosSanitariosDto) {
-    await this.findOne(id_sanit);
-
-    // Validar medicação se estiver sendo atualizada
-    if (dto.idMedicao) {
-      const medicacao = await this.repository.findMedicacaoById(dto.idMedicao);
-
-      if (!medicacao) {
-        throw new BadRequestException(`Medicação com ID ${dto.idMedicao} não encontrada.`);
-      }
+  async update(id_sanit: string, dto: UpdateDadosSanitariosDto, userId: string) {
+    const existente = await this.findOne(id_sanit, userId);
+    if (dto.idBufalo === null || dto.idMedicao === null) {
+      throw new BadRequestException('Animal e medicação não podem ser desvinculados.');
     }
+    const animal = await this.validarAnimal(dto.idBufalo ?? existente.idBufalo, userId);
+    if (animal.deletedAt) throw new BadRequestException('Animal removido não pode receber registro sanitário.');
+
+    await this.validarMedicacao(dto.idMedicao ?? existente.idMedicao, animal.idPropriedade!);
 
     // Normalizar a doença se estiver sendo atualizada
     const doencaNormalizada = dto.doenca ? this.normalizeDoenca(dto.doenca) : undefined;
@@ -196,12 +207,12 @@ export class DadosSanitariosService implements ISoftDelete {
     return formatDateFields(data);
   }
 
-  async remove(id_sanit: string) {
-    return this.softDelete(id_sanit);
+  async remove(id_sanit: string, userId: string) {
+    return this.softDelete(id_sanit, userId);
   }
 
-  async softDelete(id: string) {
-    await this.findOne(id);
+  async softDelete(id: string, userId: string) {
+    await this.findOne(id, userId);
 
     const data = await this.repository.softDelete(id);
 
@@ -211,13 +222,14 @@ export class DadosSanitariosService implements ISoftDelete {
     };
   }
 
-  async restore(id: string) {
+  async restore(id: string, userId: string) {
     const registro = await this.repository.findByIdIncludingDeleted(id);
 
     if (!registro) {
       throw new NotFoundException(`Dado sanitário com ID ${id} não encontrado`);
     }
 
+    await this.validarAnimal(registro.idBufalo, userId);
     if (!registro.deletedAt) {
       throw new BadRequestException('Este registro não está removido');
     }
@@ -230,8 +242,9 @@ export class DadosSanitariosService implements ISoftDelete {
     };
   }
 
-  async findAllWithDeleted(): Promise<any[]> {
-    const data = await this.repository.findAllWithDeleted();
+  async findAllWithDeleted(userId: string): Promise<any[]> {
+    const propriedades = await this.authHelper.getUserPropriedades(userId);
+    const data = await this.repository.findAllWithDeleted(propriedades);
     return formatDateFieldsArray(data);
   }
 

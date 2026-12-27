@@ -81,8 +81,8 @@ export class DadosSanitariosController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (começa em 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Número de itens por página (máximo 100)' })
   @ApiResponse({ status: 200, description: 'Lista paginada retornada com sucesso.' })
-  findAll(@Query() paginationDto: PaginationDto) {
-    return this.service.findAll(paginationDto);
+  async findAll(@Query() paginationDto: PaginationDto, @User() user: any) {
+    return this.service.findAll(paginationDto, await this.resolveUserId(user));
   }
 
   @Get('bufalo/:id_bufalo')
@@ -95,8 +95,8 @@ export class DadosSanitariosController {
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Número de itens por página (máximo 100)' })
   @ApiResponse({ status: 200, description: 'Registros encontrados.' })
   @ApiResponse({ status: 404, description: 'Nenhum registro encontrado para este búfalo.' })
-  findByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto) {
-    return this.service.findByBufalo(id_bufalo, paginationDto);
+  async findByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto, @User() user: any) {
+    return this.service.findByBufalo(id_bufalo, paginationDto, await this.resolveUserId(user));
   }
 
   @Get('propriedade/:id_propriedade')
@@ -177,8 +177,8 @@ export class DadosSanitariosController {
   @ApiParam({ name: 'id', description: 'ID do registro sanitário', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro encontrado.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.findOne(id);
+  async findOne(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.findOne(id, await this.resolveUserId(user));
   }
 
   @Post('migrar-doencas')
@@ -223,8 +223,8 @@ export class DadosSanitariosController {
   @ApiParam({ name: 'id', description: 'ID do registro sanitário a ser atualizado', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro atualizado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDadosSanitariosDto) {
-    return this.service.update(id, dto);
+  async update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateDadosSanitariosDto, @User() user: any) {
+    return this.service.update(id, dto, await this.resolveUserId(user));
   }
 
   @Delete(':id')
@@ -235,8 +235,8 @@ export class DadosSanitariosController {
   @ApiParam({ name: 'id', description: 'ID do registro sanitário a ser removido', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro removido com sucesso (soft delete).' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.remove(id);
+  async remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.remove(id, await this.resolveUserId(user));
   }
 
   @Post(':id/restore')
@@ -248,8 +248,8 @@ export class DadosSanitariosController {
   @ApiResponse({ status: 200, description: 'Registro restaurado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
   @ApiResponse({ status: 400, description: 'Registro não está removido.' })
-  restore(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.restore(id);
+  async restore(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.restore(id, await this.resolveUserId(user));
   }
 
   @Get('deleted/all')
@@ -258,7 +258,7 @@ export class DadosSanitariosController {
     description: 'Retorna todos os registros sanitários, incluindo os removidos (soft delete).',
   })
   @ApiResponse({ status: 200, description: 'Lista completa retornada com sucesso.' })
-  findAllWithDeleted() {
-    return this.service.findAllWithDeleted();
+  async findAllWithDeleted(@User() user: any) {
+    return this.service.findAllWithDeleted(await this.resolveUserId(user));
   }
 }

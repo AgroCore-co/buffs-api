@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, isNull, desc, sql } from 'drizzle-orm';
-import { medicacoes } from 'src/database/schema';
+import { eq, and, isNull, desc, sql, inArray } from 'drizzle-orm';
+import { medicacoes, dadossanitarios } from 'src/database/schema';
 import { CreateMedicacaoDto } from '../dto/create-medicacao.dto';
 import { UpdateMedicacaoDto } from '../dto/update-medicacao.dto';
 
@@ -15,9 +15,10 @@ export class MedicamentosRepositoryDrizzle {
   /**
    * Busca todas as medicações ordenadas por data de criação
    */
-  async findAll() {
+  async findAll(propriedades: string[]) {
+    if (!propriedades.length) return [];
     return await this.databaseService.db.query.medicacoes.findMany({
-      where: (table, { isNull }) => isNull(table.deletedAt),
+      where: and(inArray(medicacoes.idPropriedade, propriedades), isNull(medicacoes.deletedAt)),
       orderBy: [desc(medicacoes.createdAt)],
     });
   }
@@ -44,6 +45,11 @@ export class MedicamentosRepositoryDrizzle {
       where: and(eq(medicacoes.idPropriedade, idPropriedade), isNull(medicacoes.deletedAt)),
       orderBy: [desc(medicacoes.createdAt)],
     });
+  }
+
+  async possuiRegistrosSanitarios(id: string): Promise<boolean> {
+    const rows = await this.databaseService.db.select({ id: dadossanitarios.idSanit }).from(dadossanitarios).where(eq(dadossanitarios.idMedicao, id)).limit(1);
+    return rows.length > 0;
   }
 
   /**
@@ -97,8 +103,10 @@ export class MedicamentosRepositoryDrizzle {
     return result || null;
   }
 
-  async findAllWithDeleted() {
+  async findAllWithDeleted(propriedades: string[]) {
+    if (!propriedades.length) return [];
     return await this.databaseService.db.query.medicacoes.findMany({
+      where: inArray(medicacoes.idPropriedade, propriedades),
       orderBy: [desc(medicacoes.createdAt)],
     });
   }

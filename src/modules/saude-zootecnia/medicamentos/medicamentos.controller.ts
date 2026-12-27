@@ -24,15 +24,15 @@ export class MedicamentosController {
   @Post()
   @ApiOperation({ summary: 'Cria uma nova medicação' })
   @ApiResponse({ status: 201, description: 'Medicação criada com sucesso.' })
-  create(@Body() dto: CreateMedicacaoDto) {
-    return this.service.create(dto);
+  create(@Body() dto: CreateMedicacaoDto, @User() user: any) {
+    return this.service.create(dto, user);
   }
 
   @Get()
   @ApiOperation({ summary: 'Lista todas as medicações' })
   @ApiResponse({ status: 200, description: 'Lista retornada com sucesso.' })
-  findAll() {
-    return this.service.findAll();
+  findAll(@User() user: any) {
+    return this.service.findAll(user);
   }
 
   @Get('propriedade/:id_propriedade')
@@ -50,8 +50,8 @@ export class MedicamentosController {
   @ApiParam({ name: 'id', description: 'ID da medicação', type: 'string' })
   @ApiResponse({ status: 200, description: 'Medicação encontrada.' })
   @ApiResponse({ status: 404, description: 'Medicação não encontrada.' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.findOne(id);
+  findOne(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.findOne(id, user);
   }
 
   @Patch(':id')
@@ -59,8 +59,8 @@ export class MedicamentosController {
   @ApiParam({ name: 'id', description: 'ID da medicação a ser atualizada', type: 'string' })
   @ApiResponse({ status: 200, description: 'Medicação atualizada com sucesso.' })
   @ApiResponse({ status: 404, description: 'Medicação não encontrada.' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMedicacaoDto) {
-    return this.service.update(id, dto);
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateMedicacaoDto, @User() user: any) {
+    return this.service.update(id, dto, user);
   }
 
   @Delete(':id')
@@ -71,8 +71,8 @@ export class MedicamentosController {
   @ApiParam({ name: 'id', description: 'ID da medicação a ser removida', type: 'string' })
   @ApiResponse({ status: 200, description: 'Medicação removida com sucesso (soft delete).' })
   @ApiResponse({ status: 404, description: 'Medicação não encontrada.' })
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.remove(id, user);
   }
 
   @Post(':id/restore')
@@ -84,8 +84,8 @@ export class MedicamentosController {
   @ApiResponse({ status: 200, description: 'Medicação restaurada com sucesso.' })
   @ApiResponse({ status: 404, description: 'Medicação não encontrada.' })
   @ApiResponse({ status: 400, description: 'Medicação não está removida.' })
-  restore(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.restore(id);
+  restore(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
+    return this.service.restore(id, user);
   }
 
   @Get('deleted/all')
@@ -94,7 +94,7 @@ export class MedicamentosController {
     description: 'Retorna todas as medicações, incluindo as removidas (soft delete).',
   })
   @ApiResponse({ status: 200, description: 'Lista completa retornada com sucesso.' })
-  findAllWithDeleted() {
-    return this.service.findAllWithDeleted();
+  findAllWithDeleted(@User() user: any) {
+    return this.service.findAllWithDeleted(user);
   }
 }

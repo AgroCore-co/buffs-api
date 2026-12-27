@@ -153,4 +153,12 @@
 - A operação de normalização global de doenças não está disponível por HTTP, pois não há um papel de administrador global validado para autorizá-la.
 - O cliente Supabase Auth comum é criado por operação, sem persistência ou renovação automática de sessão no servidor; a credencial administrativa permanece em cliente separado.
 
-**Limite da auditoria:** não há garantia geral de isolamento. Na inspeção, rotas do domínio de dados sanitários ainda acessavam dados por ID, búfalo e listagem geral e alteravam registros sem validação de propriedade; sua correção e testes entre duas contas permanecem prioritários. A conexão PostgreSQL atual usa papel privilegiado com `BYPASSRLS`, portanto a autorização da API é a fronteira efetiva de isolamento.
+**Limite da auditoria:** não há garantia geral de isolamento. Na inspeção anterior, rotas de dados sanitários acessavam dados sem validação de propriedade; essas rotas foram corrigidas conforme a seção seguinte, com ressalvas para operações concorrentes. A conexão PostgreSQL atual usa papel privilegiado com `BYPASSRLS`, portanto a autorização da API é a fronteira efetiva de isolamento.
+
+### Dados sanitários e medicações: acesso por propriedade
+
+- Operações de leitura, criação, alteração, exclusão lógica e restauração exigem usuário vinculado à propriedade correspondente. As listagens gerais e de removidos filtram por todas as propriedades acessíveis; a paginação e sua contagem usam o mesmo filtro.
+- No dado sanitário, a propriedade é determinada pelo animal. Uma medicação associada deve pertencer à mesma propriedade; o usuário deve ter acesso ao animal de origem e ao de destino em uma troca. Criação e atualização não aceitam animal removido nem associação a medicação removida ou de outra propriedade.
+- Uma medicação pode mudar de propriedade somente quando o usuário tem acesso às duas e não há registros sanitários vinculados, inclusive removidos. Não é permitido desvincular o animal ou medicação de um registro sanitário nem retirar a propriedade de uma medicação por `null`.
+- Registros sanitários legados que vinculam animal e medicação de propriedades diferentes não são retornados pelas consultas auditadas até a correção administrativa dos dados. A migração global de normalização permanece bloqueada pela API.
+- Os testes incluem usuários com propriedades diferentes e PostgreSQL isolado com dados ativos, removidos e vínculo inconsistente. As verificações de autorização e as gravações ainda não formam uma única transação com bloqueios: alterações concorrentes de vínculos exigem tratamento adicional antes de se afirmar isolamento atômico. Outros domínios não foram integralmente auditados nesta alteração.

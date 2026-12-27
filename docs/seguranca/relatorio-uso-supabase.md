@@ -11,7 +11,7 @@ Levantamento do código da API e das configurações do projeto de teste. Não d
 
 ## Melhorias prioritárias
 
-1. Corrigir os acessos entre propriedades ainda identificados nos dados sanitários e revisar todos os endpoints por ID, gravações, exclusões e listagens com testes de dois usuários e duas propriedades. Não utilizar usuários nem dados reais enquanto houver caminhos sem autorização.
+1. Continuar a revisão de todos os endpoints por ID, gravações, exclusões e listagens com testes de dois usuários e duas propriedades. Os domínios de dados sanitários e medicações receberam validações e testes, mas ainda precisam de garantias atômicas diante de alterações concorrentes. Não utilizar usuários nem dados reais enquanto houver caminhos sem autorização.
 2. Planejar uma conta de banco de privilégios mínimos e uma estratégia de identidade e RLS por requisição. Não trocar a credencial antes de inventariar tabelas, sequências, migrações, jobs e operações administrativas e testá-los; RLS sem políticas adequadas bloqueia acesso.
 3. Revisar cadastro e recuperação, confirmação de e-mail, validação de sessão/JWT, autenticação multifator e limites considerando a aplicação móvel. O painel de teste apresentou redirect local, confirmação de e-mail desativada, TOTP disponível e sessões de acesso de uma hora. TOTP disponível não significa MFA obrigatório.
 4. Implantar backups com restauração testada, separar teste e produção, monitorar falhas e restringir credenciais e acesso da equipe. Usar migrações versionadas e conferir RLS e privilégios padrão em novas tabelas.
@@ -24,3 +24,7 @@ Levantamento do código da API e das configurações do projeto de teste. Não d
 - Mais recursos e cotas, com custo base e eventuais custos adicionais por uso, computação e add-ons. A página consultada apresenta Pro a partir de US$ 25/mês; preços e limites devem ser confirmados antes de contratar. [Preços](https://supabase.com/pricing).
 
 Storage pode ser considerado para documentos e imagens com buckets privados e políticas apropriadas; Realtime pode ser avaliado para atualizações online, sem substituir a fila offline; cron/filas podem apoiar tarefas assíncronas se seus requisitos operacionais forem adequados. A adoção desses recursos não é necessária para corrigir o isolamento existente.
+
+## Relatórios no painel do projeto
+
+A seção **Reports** do projeto BUFFS contém dois blocos baseados em consultas somente de leitura: **Saúde do banco — conexões e bloqueios**, com conexões atuais e contadores acumulados de deadlocks e arquivos temporários, e **Segurança — tabelas com RLS**, com total de tabelas públicas e quantas têm RLS habilitado. Os snippets foram compartilhados para leitura pelos membros do projeto. O bloco de RLS mede apenas a ativação, não verifica políticas, privilégios efetivos nem o isolamento da conexão privilegiada da API.

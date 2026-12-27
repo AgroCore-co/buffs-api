@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, isNull, desc, sql, count } from 'drizzle-orm';
+import { eq, and, isNull, desc, sql, count, inArray, exists, or } from 'drizzle-orm';
 import { dadossanitarios, bufalo, medicacoes, usuario } from 'src/database/schema';
 import { CreateDadosSanitariosDto } from '../dto/create-dados-sanitarios.dto';
 import { UpdateDadosSanitariosDto } from '../dto/update-dados-sanitarios.dto';
@@ -33,11 +33,31 @@ export class DadosSanitariosRepositoryDrizzle {
     }
   }
 
-  async findAll(limit: number, offset: number) {
+  private animaisDasPropriedades(propriedades: string[]) {
+    return this.databaseService.db.select({ id: bufalo.idBufalo }).from(bufalo).where(inArray(bufalo.idPropriedade, propriedades));
+  }
+
+  // Dados legados podem associar medicações de outra propriedade. Não exponha
+  // esses registros até que a inconsistência seja corrigida administrativamente.
+  private vinculoMedicacaoValido() {
+    return or(
+      isNull(dadossanitarios.idMedicao),
+      exists(this.databaseService.db.select({ id: medicacoes.idMedicacao }).from(medicacoes)
+        .innerJoin(bufalo, eq(bufalo.idPropriedade, medicacoes.idPropriedade))
+        .where(and(eq(medicacoes.idMedicacao, dadossanitarios.idMedicao), eq(bufalo.idBufalo, dadossanitarios.idBufalo)))),
+    );
+  }
+
+  async findAnimal(id: string) {
+    return this.databaseService.db.query.bufalo.findFirst({ where: eq(bufalo.idBufalo, id), columns: { idBufalo: true, idPropriedade: true, deletedAt: true } });
+  }
+
+  async findAll(limit: number, offset: number, propriedades: string[]) {
+    if (!propriedades.length) return { data: [], total: 0 };
     try {
       const [data, totalResult] = await Promise.all([
         this.databaseService.db.query.dadossanitarios.findMany({
-          where: isNull(dadossanitarios.deletedAt),
+          where: and(and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido()), inArray(dadossanitarios.idBufalo, this.animaisDasPropriedades(propriedades))),
           with: {
             bufalo: {
               columns: {
@@ -56,7 +76,7 @@ export class DadosSanitariosRepositoryDrizzle {
           offset,
           orderBy: [desc(dadossanitarios.createdAt)],
         }),
-        this.databaseService.db.select({ count: count() }).from(dadossanitarios).where(isNull(dadossanitarios.deletedAt)),
+        this.databaseService.db.select({ count: count() }).from(dadossanitarios).where(and(and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido()), inArray(dadossanitarios.idBufalo, this.animaisDasPropriedades(propriedades)))),
       ]);
 
       return {
@@ -72,7 +92,7 @@ export class DadosSanitariosRepositoryDrizzle {
     try {
       const [data, totalResult] = await Promise.all([
         this.databaseService.db.query.dadossanitarios.findMany({
-          where: and(eq(dadossanitarios.idBufalo, idBufalo), isNull(dadossanitarios.deletedAt)),
+          where: and(eq(dadossanitarios.idBufalo, idBufalo), and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido())),
           with: {
             medicacoe: {
               columns: {
@@ -88,7 +108,7 @@ export class DadosSanitariosRepositoryDrizzle {
         this.databaseService.db
           .select({ count: count() })
           .from(dadossanitarios)
-          .where(and(eq(dadossanitarios.idBufalo, idBufalo), isNull(dadossanitarios.deletedAt))),
+          .where(and(eq(dadossanitarios.idBufalo, idBufalo), and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido()))),
       ]);
 
       return {
@@ -130,7 +150,7 @@ export class DadosSanitariosRepositoryDrizzle {
           .from(dadossanitarios)
           .leftJoin(bufalo, eq(dadossanitarios.idBufalo, bufalo.idBufalo))
           .leftJoin(medicacoes, eq(dadossanitarios.idMedicao, medicacoes.idMedicacao))
-          .where(and(eq(bufalo.idPropriedade, idPropriedade), isNull(dadossanitarios.deletedAt), isNull(bufalo.deletedAt)))
+          .where(and(eq(bufalo.idPropriedade, idPropriedade), and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido()), isNull(bufalo.deletedAt)))
           .limit(limit)
           .offset(offset)
           .orderBy(desc(dadossanitarios.createdAt)),
@@ -138,7 +158,7 @@ export class DadosSanitariosRepositoryDrizzle {
           .select({ count: count() })
           .from(dadossanitarios)
           .leftJoin(bufalo, eq(dadossanitarios.idBufalo, bufalo.idBufalo))
-          .where(and(eq(bufalo.idPropriedade, idPropriedade), isNull(dadossanitarios.deletedAt), isNull(bufalo.deletedAt))),
+          .where(and(eq(bufalo.idPropriedade, idPropriedade), and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido()), isNull(bufalo.deletedAt))),
       ]);
 
       return {
@@ -153,7 +173,7 @@ export class DadosSanitariosRepositoryDrizzle {
   async findById(idSanit: string) {
     try {
       const result = await this.databaseService.db.query.dadossanitarios.findFirst({
-        where: and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt)),
+        where: and(eq(dadossanitarios.idSanit, idSanit), and(isNull(dadossanitarios.deletedAt), this.vinculoMedicacaoValido())),
         with: {
           bufalo: {
             columns: {
@@ -180,7 +200,7 @@ export class DadosSanitariosRepositoryDrizzle {
   async findByIdIncludingDeleted(idSanit: string) {
     try {
       const result = await this.databaseService.db.query.dadossanitarios.findFirst({
-        where: eq(dadossanitarios.idSanit, idSanit),
+        where: and(eq(dadossanitarios.idSanit, idSanit), this.vinculoMedicacaoValido()),
         with: {
           bufalo: {
             columns: {
@@ -259,9 +279,11 @@ export class DadosSanitariosRepositoryDrizzle {
     }
   }
 
-  async findAllWithDeleted() {
+  async findAllWithDeleted(propriedades?: string[]) {
+    if (propriedades && !propriedades.length) return [];
     try {
       const result = await this.databaseService.db.query.dadossanitarios.findMany({
+        where: propriedades ? and(inArray(dadossanitarios.idBufalo, this.animaisDasPropriedades(propriedades)), this.vinculoMedicacaoValido()) : undefined,
         orderBy: [desc(dadossanitarios.createdAt)],
       });
 
