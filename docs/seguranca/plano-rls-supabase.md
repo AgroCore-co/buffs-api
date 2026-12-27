@@ -34,3 +34,15 @@ Antes de alterar funções ou mover extensão, levantar suas definições e depe
 6. **Implantar de forma controlada.** Revisar migrations e comandos de rollback, aplicar primeiro em homologação, medir desempenho/índices, executar advisors de segurança e testes com papéis reais. Publicar em produção com monitoramento de erros e rollback disponível; não alterar políticas no banco ativo até validar o plano e as dependências.
 
 Referência: [Documentação oficial de RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security).
+
+## Contenção preparada para acesso exclusivo pela API
+
+O responsável confirmou que os consumidores acessam os dados somente pela API NestJS. O roteiro operacional [conter-data-api.sql](sql/conter-data-api.sql) ativa RLS nas 23 tabelas inventariadas, remove os privilégios de tabela de `anon` e `authenticated` e fixa o `search_path` das cinco funções que foram inspecionadas. A operação é transacional, rejeita políticas preexistentes e aborta se algum privilégio efetivo persistir por herança ou por concessão a `PUBLIC`. Não cria políticas permissivas.
+
+**Situação: preparado e testado em PostgreSQL isolado; não aplicado ao Supabase.** O painel apresentou o projeto como “Coming up” e uma mensagem de instabilidade do serviço, enquanto a conexão do pooler retornou `tenant/user not found`. Não é possível atribuir com certeza a falha à instabilidade, nem confirmar o estado atual de produção enquanto o projeto não estiver acessível.
+
+Para executar o teste isolado, rode `test/seguranca/rls-postgres.sh` com Docker e a imagem `postgres:17-alpine` disponíveis. O teste cobre a continuidade de acesso do administrador, bloqueio de leitura e `TRUNCATE`, configuração das funções e reversão integral quando resta privilégio herdado. O teste usa tabelas e funções sintéticas; não substitui a validação da API e das funções reais.
+
+Antes da aplicação em produção, conferir novamente a identidade do projeto, a lista de tabelas, políticas, concessões e definições das funções, e registrar as ACLs e configurações RLS e `search_path` originais para permitir restauração fiel. Validar o papel de conexão efetivamente usado pela API, existência de backup e plano de recuperação; após aplicar, verificar acesso legítimo pela API, bloqueio pela Data API e executar novamente o Security Advisor. A operação sobre as tabelas pode aguardar bloqueios, por isso o roteiro usa `lock_timeout` e reverte a transação em caso de erro. Não restaure permissões genéricas sem reproduzir o estado anterior.
+
+A conexão atual da API usa `postgres` com `BYPASSRLS`: a contenção bloqueia o acesso direto das roles públicas, mas **não implementa isolamento entre tenants nas consultas da API**. A autorização da API continua essencial. Os avisos sobre `pg_trgm`, validade de OTP, proteção contra senhas vazadas e atualização do PostgreSQL permanecem pendentes; precisam de análise das dependências, disponibilidade no plano e condições de atualização antes de qualquer alteração.
