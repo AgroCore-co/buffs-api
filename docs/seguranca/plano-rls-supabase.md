@@ -57,3 +57,17 @@ A extensão `pg_trgm` foi movida para `extensions` pelo roteiro [mover-pg-trgm.s
 O Security Advisor apresentou **zero erros, dois avisos e 23 sugestões informativas**: proteção contra senhas vazadas desativada e atualização de segurança do PostgreSQL pendente. A proteção é disponibilizada pelo Supabase no plano Pro ou superior; a organização está no plano Free. A atualização oferecida é de 17.4.1.069 para 17.12.0.012. A interface informa indisponibilidade de até uma hora, ausência de downgrade e alteração de collation com possível necessidade de reindexação. O painel exibia “No backups”; antes da atualização, confirmar uma cópia recuperável e combinar janela de manutenção.
 
 A verificação executada usou conexão PostgreSQL privilegiada e testes isolados; **não houve teste ponta a ponta com credenciais reais da API nem do mobile**. A restrição direta não garante isolamento de tenants quando a API usa `postgres` com `BYPASSRLS`.
+
+## Avaliação das sugestões e próximos passos
+
+As 23 sugestões informativas do Security Advisor são `RLS Enabled No Policy`, uma por tabela. A ausência de políticas é intencional: as roles da Data API não precisam acessar essas tabelas e os privilégios de tabela foram revogados. Criar políticas apenas para remover o aviso não aumenta a segurança; políticas permissivas poderiam permitir acesso indevido se os privilégios fossem novamente concedidos. Caso seja autorizado acesso direto no futuro, será necessário desenhar e testar políticas de isolamento por tenant antes de conceder permissões.
+
+A atualização de PostgreSQL para 17.12.0.012 foi iniciada pelo painel após o responsável confirmar a janela de indisponibilidade e que o projeto contém dados de teste descartáveis. O Supabase exibia a atualização em andamento no momento do registro; a conclusão, os índices, a conectividade e o Advisor precisam ser verificados depois que o serviço voltar.
+
+Outras verificações recomendadas, ainda não concluídas:
+
+1. Substituir o uso permanente de `postgres` por uma conta de aplicação com privilégios mínimos e definir como a identidade por requisição será aplicada. A contenção atual não impõe isolamento de tenant às consultas da API.
+2. Auditar autorização por propriedade e tenant em endpoints e tarefas de segundo plano, com testes entre contas distintas. Revisar em particular a composição das informações do JWT e dos papéis obtidos do banco, bem como o ciclo de vida do cliente Supabase Auth compartilhado entre requisições.
+3. Inventariar buckets e políticas Storage, funções expostas, papéis, permissões padrão para novas tabelas e acesso de integrações. A avaliação anterior de Storage não confirmou a configuração dos buckets.
+4. Verificar configurações de autenticação, recuperação de conta, confirmação de e-mail, proteção de senhas e limites de requisições contra os fluxos reais. A proteção nativa contra senhas vazadas requer plano Pro ou superior.
+5. Configurar backups recuperáveis e testar restauração antes de usar dados relevantes; revisar monitoramento, atualizações, segregação entre ambientes e rotação de segredos para produção.
