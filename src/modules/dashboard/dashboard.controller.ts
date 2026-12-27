@@ -1,5 +1,4 @@
-import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards, UseInterceptors, ParseIntPipe } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
 import { PropertyExistsGuard } from '../../core/guards/property-exists.guard';
@@ -11,15 +10,15 @@ import { DashboardStatsDto, DashboardLactacaoDto, DashboardProducaoMensalDto, Da
 @UseGuards(SupabaseAuthGuard, PropertyExistsGuard, DashboardPropertyAccessGuard)
 @ApiTags('Dashboard')
 @Controller('dashboard')
-@UseInterceptors(CacheInterceptor)
+
 export class DashboardController {
   constructor(private readonly dashboardService: DashboardService) {}
 
   @Get('lactacao/:id_propriedade')
-  @CacheTTL(300) // 5 minutos
+
   @ApiOperation({
     summary: 'Obter métricas de lactação por ciclo de uma propriedade',
-    description: 'Retorna ciclos de lactação de todas as bufalas fêmeas com classificação (Ótima, Boa, Mediana, Ruim) (Cache: 5min)',
+    description: 'Retorna ciclos de lactação de todas as bufalas fêmeas com classificação (Ótima, Boa, Mediana, Ruim)',
   })
   @ApiParam({
     name: 'id_propriedade',
@@ -56,10 +55,10 @@ export class DashboardController {
   }
 
   @Get('producao-mensal/:id_propriedade')
-  @CacheTTL(600) // 10 minutos
+
   @ApiOperation({
     summary: 'Obter métricas de produção mensal de leite',
-    description: 'Retorna produção total mensal, comparativo com mês anterior e série histórica anual (Cache: 10min)',
+    description: 'Retorna produção total mensal, comparativo com mês anterior e série histórica anual',
   })
   @ApiParam({
     name: 'id_propriedade',
@@ -124,10 +123,10 @@ export class DashboardController {
   }
 
   @Get(':id_propriedade')
-  @CacheTTL(300) // 5 minutos
+
   @ApiOperation({
     summary: 'Obter estatísticas do dashboard para uma propriedade',
-    description: 'Retorna estatísticas completas de uma propriedade específica incluindo contagens de animais, lotes e usuários (Cache: 5min)',
+    description: 'Retorna estatísticas completas de uma propriedade específica incluindo contagens de animais, lotes e usuários',
   })
   @ApiParam({
     name: 'id_propriedade',

@@ -1,5 +1,5 @@
 import { Injectable, NotFoundException, Logger } from '@nestjs/common';
-import { CacheService, CacheTTL, CacheKeys } from '../cache';
+import { CacheService, CacheKeys } from '../cache';
 import { UsuarioRepositoryDrizzle } from '../../modules/usuario/repositories/usuario.repository.drizzle';
 import { UsuarioPropriedadeRepositoryDrizzle } from '../../modules/usuario/repositories/usuario-propriedade.repository.drizzle';
 import { PropriedadeRepositoryHelper } from '../../modules/usuario/repositories/helper/propriedade.repository.helper';
@@ -23,14 +23,19 @@ export class AuthHelperService {
   ) {}
 
   /**
-   * Obtém ID do usuário a partir do email do token JWT.
+   * Obtém o ID do usuário pelo subject do token JWT; usa email apenas em chamadas legadas sem subject.
    * Busca o perfil do usuário no banco de dados.
    *
    * @param user - Objeto do usuário extraído do token JWT (contém email)
    * @returns ID do usuário
    * @throws NotFoundException se o perfil não for encontrado
    */
-  async getUserId(user: { email?: string }): Promise<string> {
+  async getUserId(user: { sub?: string; email?: string }): Promise<string> {
+    if (user?.sub) {
+      const perfilUsuario = await this.usuarioRepository.buscarPorAuthId(user.sub);
+      if (!perfilUsuario) throw new NotFoundException('Perfil de usuário não encontrado.');
+      return perfilUsuario.idUsuario;
+    }
     if (!user?.email) {
       throw new NotFoundException('Email do usuário não encontrado no token.');
     }
@@ -46,24 +51,14 @@ export class AuthHelperService {
   }
 
   /**
-   * Busca todas as propriedades vinculadas ao usuário (como dono OU funcionário).
-   * Implementa cache de curta duração para melhor performance.
+   * Busca todas as propriedades vinculadas ao usuário (como dono OU funcionário), sem cache de autorização.
    *
    * @param userId - ID do usuário
    * @returns Array de IDs das propriedades vinculadas
    * @throws NotFoundException se o usuário não estiver associado a nenhuma propriedade
    */
   async getUserPropriedades(userId: string): Promise<string[]> {
-    const cacheKey = CacheKeys.userProperties(userId);
-
-    // 1. Tenta pegar do cache
-    const cachedProps = await this.cacheService.get<string[]>(cacheKey);
-    if (cachedProps) {
-      this.logger.debug(`Propriedades recuperadas do cache para usuário: ${userId}`);
-      return cachedProps;
-    }
-
-    // 2. Se não tiver no cache, busca no banco
+    // Autorizações devem refletir imediatamente alterações nos vínculos.
     const propriedadesComoDono = await this.propriedadeHelper.listarPorDono(userId);
     const propriedadesComoFuncionario = await this.usuarioPropriedadeRepository.listarPropriedadesPorUsuario(userId);
 
@@ -77,10 +72,6 @@ export class AuthHelperService {
       this.logger.warn(`Usuário ${userId} não está associado a nenhuma propriedade`);
       throw new NotFoundException('Usuário não está associado a nenhuma propriedade.');
     }
-
-    // 4. Cache de curta duração (equilíbrio entre performance e segurança)
-    await this.cacheService.set(cacheKey, propriedadesUnicas, CacheTTL.SHORT);
-    this.logger.log(`Propriedades carregadas e cacheadas para usuário: ${userId}`);
 
     return propriedadesUnicas;
   }

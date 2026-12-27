@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe, UseInterceptors, Query } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe, Query } from '@nestjs/common';
 import { GrupoService } from './grupo.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { CreateGrupoDto, UpdateGrupoDto } from './dto';
@@ -20,8 +19,6 @@ export class GrupoController {
   ) {}
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({
     summary: 'Lista todos os grupos',
     description: 'Retorna uma lista de todos os grupos de búfalos cadastrados no sistema, ordenados alfabeticamente.',
@@ -35,8 +32,6 @@ export class GrupoController {
 
   @Get('propriedade/:id_propriedade')
   @UseGuards(PropertyExistsGuard)
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({ summary: 'Lista grupos por propriedade com paginação' })
   @ApiParam({ name: 'id_propriedade', description: 'ID da propriedade', type: 'string' })
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
@@ -52,8 +47,6 @@ export class GrupoController {
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({
     summary: 'Busca um grupo específico',
     description: 'Retorna os dados de um grupo específico pelo ID.',

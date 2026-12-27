@@ -1,12 +1,10 @@
-import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe, UseInterceptors, Query, HttpCode } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL as NestCacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe, Query, HttpCode } from '@nestjs/common';
 import { AlimentacaoDefService } from './alimentacao-def.service';
 import { CreateAlimentacaoDefDto } from './dto/create-alimentacao-def.dto';
 import { UpdateAlimentacaoDefDto } from './dto/update-alimentacao-def.dto';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { PaginationDto } from '../../../core/dto/pagination.dto';
-import { CacheTTL } from '../../../core/cache';
 import { User } from '../../auth/decorators/user.decorator';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { PropertyExistsGuard } from '../../../core/guards/property-exists.guard';
@@ -27,8 +25,7 @@ export class AlimentacaoDefController {
 
   @Get('propriedade/:id_propriedade')
   @UseGuards(PropertyExistsGuard)
-  @UseInterceptors(CacheInterceptor)
-  @NestCacheTTL(CacheTTL.LONG)
+
   @ApiOperation({
     summary: 'Lista todas as definições de alimentação de uma propriedade',
     description: 'Retorna uma lista de todas as definições de alimentação cadastradas para uma propriedade específica.',
@@ -48,8 +45,7 @@ export class AlimentacaoDefController {
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @NestCacheTTL(CacheTTL.VERY_LONG)
+
   @ApiOperation({
     summary: 'Busca uma alimentação definida específica',
     description: 'Retorna os dados de uma alimentação definida específica pelo ID.',

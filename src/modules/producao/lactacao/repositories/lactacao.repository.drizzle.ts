@@ -34,21 +34,22 @@ export class LactacaoRepositoryDrizzle {
   /**
    * Lista todos os ciclos com paginação (apenas registros ativos)
    */
-  async listarTodos(page: number, limit: number) {
+  async listarTodos(page: number, limit: number, propriedades: string[]) {
+    if (propriedades.length === 0) return { registros: [], total: 0 };
     const offset = (page - 1) * limit;
 
     const [registros, [{ count }]] = await Promise.all([
       this.databaseService.db
         .select()
         .from(ciclolactacao)
-        .where(isNull(ciclolactacao.deletedAt))
+        .where(and(inArray(ciclolactacao.idPropriedade, propriedades), isNull(ciclolactacao.deletedAt)))
         .orderBy(desc(ciclolactacao.dtParto))
         .limit(limit)
         .offset(offset),
       this.databaseService.db
         .select({ count: sql<number>`count(*)::int` })
         .from(ciclolactacao)
-        .where(isNull(ciclolactacao.deletedAt)),
+        .where(and(inArray(ciclolactacao.idPropriedade, propriedades), isNull(ciclolactacao.deletedAt))),
     ]);
 
     return { registros, total: count };

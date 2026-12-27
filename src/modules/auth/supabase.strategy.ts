@@ -40,12 +40,12 @@ export class SupabaseStrategy extends PassportStrategy(Strategy, 'jwt') {
 
       // ✅ PERMITE acesso mesmo sem perfil (para criar perfil depois)
       return {
+        ...payload,
         id: payload.sub,
         email: payload.email,
         cargo: usuario?.cargo || null, // null se ainda não criou perfil
         id_usuario: usuario?.idUsuario || null,
         nome: usuario?.nome || null,
-        ...payload,
       };
     } catch (err) {
       this.logger.logError(err, {

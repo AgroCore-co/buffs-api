@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, UseInterceptors, Query } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags, ApiParam, ApiBody, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { User } from '../../auth/decorators/user.decorator';
@@ -49,8 +48,6 @@ export class RetiradaController {
   }
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(300)
   @ApiOperation({
     summary: '📋 Listar todas as coletas',
     description: 'Histórico completo de coletas realizadas.',
@@ -64,8 +61,6 @@ export class RetiradaController {
   }
 
   @Get('propriedade/:id_propriedade')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(300)
   @ApiOperation({
     summary: '🏠 Coletas por propriedade',
     description: `
@@ -98,8 +93,6 @@ export class RetiradaController {
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(300)
   @ApiOperation({
     summary: '🔍 Buscar coleta específica',
     description: 'Retorna detalhes completos de uma coleta.',

@@ -142,3 +142,15 @@
 
 - Status:
   parcial
+
+### Identidade, vínculos e cache de autorização
+
+- O `sub` do JWT autenticado identifica a conta; quando presente, a API deve resolver o perfil exclusivamente por `authId`, sem substituir essa identidade por uma busca pelo email. Para chamadas legadas internas sem `sub`, mantém-se a busca por email.
+- O cargo, identificador interno e nome usados pela API vêm do perfil do banco e não podem ser sobrescritos por atributos homônimos do JWT. Usuários sem perfil não recebem cargo nem identificador interno.
+- Vínculos de propriedades usados em decisões de autorização são consultados novamente, para que a remoção de acesso não dependa da expiração de um cache.
+- Respostas HTTP de dados privados não devem usar cache compartilhado pela URL antes de validar o acesso ao recurso. O cache do catálogo global de raças permanece separado dessa regra.
+- Listagens gerais de ciclos de lactação e ordenhas retornam somente dados das propriedades vinculadas ao usuário, inclusive na contagem da paginação.
+- A operação de normalização global de doenças não está disponível por HTTP, pois não há um papel de administrador global validado para autorizá-la.
+- O cliente Supabase Auth comum é criado por operação, sem persistência ou renovação automática de sessão no servidor; a credencial administrativa permanece em cliente separado.
+
+**Limite da auditoria:** não há garantia geral de isolamento. Na inspeção, rotas do domínio de dados sanitários ainda acessavam dados por ID, búfalo e listagem geral e alteravam registros sem validação de propriedade; sua correção e testes entre duas contas permanecem prioritários. A conexão PostgreSQL atual usa papel privilegiado com `BYPASSRLS`, portanto a autorização da API é a fronteira efetiva de isolamento.

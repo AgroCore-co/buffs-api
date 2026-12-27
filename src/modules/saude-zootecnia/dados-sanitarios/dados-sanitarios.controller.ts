@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, Query, ParseBoolPipe, DefaultValuePipe } from '@nestjs/common';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, Query, ParseBoolPipe, DefaultValuePipe, ForbiddenException } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiResponse, ApiTags, ApiParam, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { User } from '../../auth/decorators/user.decorator';
@@ -215,7 +215,7 @@ export class DadosSanitariosController {
     },
   })
   migrarDoencas() {
-    return this.service.migrarNormalizacaoDoencas();
+    throw new ForbiddenException('Operação global indisponível pela API.');
   }
 
   @Patch(':id')

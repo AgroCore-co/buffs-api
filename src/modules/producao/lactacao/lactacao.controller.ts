@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, UseInterceptors, Query } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Post, Body, Patch, Param, Delete, ParseUUIDPipe, UseGuards, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiBody, ApiOperation, ApiParam, ApiResponse, ApiTags, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { User } from '../../auth/decorators/user.decorator';
@@ -45,8 +44,6 @@ export class LactacaoController {
   }
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(900)
   @ApiOperation({
     summary: '📋 Listar todos os ciclos',
     description: 'Lista todos os ciclos de lactação (ativos e encerrados) com paginação.',
@@ -54,14 +51,12 @@ export class LactacaoController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista retornada com sucesso.' })
-  findAll(@Query() paginationDto: PaginationDto) {
+  findAll(@Query() paginationDto: PaginationDto, @User() user: any) {
     this.logger.logApiRequest('GET', '/lactacao', undefined, { module: 'LactacaoController', method: 'findAll' });
-    return this.service.findAll(paginationDto);
+    return this.service.findAll(paginationDto, user);
   }
 
   @Get('propriedade/:id_propriedade')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(900)
   @ApiOperation({
     summary: '🏠 Listar ciclos por propriedade',
     description: 'Lista todos os ciclos de lactação de uma propriedade específica.',
@@ -80,8 +75,6 @@ export class LactacaoController {
   }
 
   @Get('propriedade/:id_propriedade/estatisticas')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(300)
   @ApiOperation({
     summary: '📊 Estatísticas dos ciclos',
     description: `
@@ -104,8 +97,6 @@ export class LactacaoController {
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(900)
   @ApiOperation({
     summary: '🔍 Buscar ciclo específico',
     description: 'Retorna detalhes completos de um ciclo de lactação.',

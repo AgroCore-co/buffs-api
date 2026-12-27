@@ -48,14 +48,14 @@ export class OrdenhaController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (default: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Quantidade de registros por página (default: 20)' })
   @ApiResponse({ status: 200, description: 'Lista de registros retornada com sucesso.' })
-  findAll(@Query('page') page = 1, @Query('limit') limit = 20) {
+  findAll(@Query('page') page = 1, @Query('limit') limit = 20, @User() user: any) {
     this.logger.logApiRequest('GET', '/ordenhas', undefined, {
       module: 'OrdenhaController',
       method: 'findAll',
       page: Number(page),
       limit: Number(limit),
     });
-    return this.service.findAll(Number(page), Number(limit));
+    return this.service.findAll(Number(page), Number(limit), user);
   }
 
   @Get('bufala/:id_bufala')

@@ -143,7 +143,7 @@ export class OrdenhaService implements ISoftDelete {
     }
   }
 
-  async findAll(page = 1, limit = 10) {
+  async findAll(page = 1, limit = 10, user: any) {
     this.customLogger.log('Iniciando busca de todos os registros de lactação', {
       module: 'OrdenhaService',
       method: 'findAll',
@@ -151,8 +151,10 @@ export class OrdenhaService implements ISoftDelete {
       limit,
     });
 
+    const idUsuario = await this.authHelper.getUserId(user);
+    const propriedades = await this.authHelper.getUserPropriedades(idUsuario);
     try {
-      const { registros, total } = await this.controleRepository.listarTodos(page, limit);
+      const { registros, total } = await this.controleRepository.listarTodos(page, limit, propriedades);
 
       this.customLogger.log(`Busca concluída - ${registros.length} registros encontrados`, {
         module: 'OrdenhaService',

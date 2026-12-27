@@ -1,5 +1,4 @@
-import { Controller, Post, Body, UseGuards, Get, Param, Patch, Delete, ParseUUIDPipe, UseInterceptors } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Post, Body, UseGuards, Get, Param, Patch, Delete, ParseUUIDPipe } from '@nestjs/common';
 import { EnderecoService } from './endereco.service';
 import { CreateEnderecoDto, UpdateEnderecoDto } from './dto';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
@@ -67,8 +66,6 @@ Cria um endereço que será vinculado à propriedade no próximo passo.
   }
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({
     summary: 'Lista todos os endereços',
     description: 'Retorna uma lista de todos os endereços cadastrados no sistema.',
@@ -80,8 +77,6 @@ Cria um endereço que será vinculado à propriedade no próximo passo.
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({
     summary: 'Busca um endereço específico',
     description: 'Retorna os dados de um endereço específico pelo ID.',

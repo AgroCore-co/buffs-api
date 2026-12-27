@@ -8,11 +8,16 @@ describe('LactacaoService — consistência do animal', () => {
   let service: LactacaoService;
 
   beforeEach(() => {
-    ciclos = { criar: jest.fn().mockResolvedValue({ ...dto }), buscarPorId: jest.fn(), atualizar: jest.fn() };
+    ciclos = { listarTodos: jest.fn().mockResolvedValue({ registros: [], total: 0 }), criar: jest.fn().mockResolvedValue({ ...dto }), buscarPorId: jest.fn(), atualizar: jest.fn() };
     animais = { findById: jest.fn() };
-    const auth = { getUserId: jest.fn().mockResolvedValue('usuario'), validatePropriedadeAccess: jest.fn().mockResolvedValue(undefined) };
+    const auth = { getUserPropriedades: jest.fn().mockResolvedValue(['fazenda']), getUserId: jest.fn().mockResolvedValue('usuario'), validatePropriedadeAccess: jest.fn().mockResolvedValue(undefined) };
     const logger = { log: jest.fn(), logError: jest.fn() };
     service = new LactacaoService(ciclos, animais, {} as any, {} as any, auth as any, logger as any, {} as any);
+  });
+
+  it('limita a listagem geral às propriedades do usuário', async () => {
+    await service.findAll({ page: 2, limit: 5 }, { sub: 'auth' });
+    expect(ciclos.listarTodos).toHaveBeenCalledWith(2, 5, ['fazenda']);
   });
 
   it('rejeita criação de ciclo para macho antes da gravação', async () => {

@@ -1,5 +1,4 @@
-import { Controller, Post, Body, UseGuards, Get, Param, ParseUUIDPipe, Patch, Delete, HttpCode, UseInterceptors } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Post, Body, UseGuards, Get, Param, ParseUUIDPipe, Patch, Delete, HttpCode } from '@nestjs/common';
 import { PropriedadeService } from './propriedade.service';
 import { CreatePropriedadeDto, UpdatePropriedadeDto } from './dto';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
@@ -70,8 +69,6 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
   }
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({ summary: 'Lista todas as propriedades do usuário' })
   @ApiResponse({ status: 200, description: 'Lista de propriedades retornada com sucesso.' })
   @ApiResponse({ status: 401, description: 'Não autorizado.' })
@@ -80,8 +77,6 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600)
   @ApiOperation({ summary: 'Busca uma propriedade específica pelo ID UUID' })
   @ApiResponse({ status: 200, description: 'Dados da propriedade retornados.' })
   @ApiResponse({ status: 401, description: 'Não autorizado.' })

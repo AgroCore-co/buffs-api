@@ -25,21 +25,22 @@ export class OrdenhaRepositoryDrizzle {
     return novoDado;
   }
 
-  async listarTodos(page: number, limit: number) {
+  async listarTodos(page: number, limit: number, propriedades: string[]) {
+    if (propriedades.length === 0) return { registros: [], total: 0 };
     const offset = (page - 1) * limit;
 
     const [registros, [{ count }]] = await Promise.all([
       this.db.db
         .select()
         .from(dadoslactacao)
-        .where(isNull(dadoslactacao.deletedAt))
+        .where(and(inArray(dadoslactacao.idPropriedade, propriedades), isNull(dadoslactacao.deletedAt)))
         .orderBy(desc(dadoslactacao.dtOrdenha))
         .limit(limit)
         .offset(offset),
       this.db.db
         .select({ count: sql<number>`count(*)::int` })
         .from(dadoslactacao)
-        .where(isNull(dadoslactacao.deletedAt)),
+        .where(and(inArray(dadoslactacao.idPropriedade, propriedades), isNull(dadoslactacao.deletedAt))),
     ]);
 
     return { registros, total: count };

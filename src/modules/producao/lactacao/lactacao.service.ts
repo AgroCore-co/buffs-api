@@ -267,7 +267,7 @@ export class LactacaoService implements ISoftDelete {
     }
   }
 
-  async findAll(paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findAll(paginationDto: PaginationDto = {}, user: any): Promise<PaginatedResponse<any>> {
     this.logger.log('Iniciando busca de todos os ciclos de lactação com paginação', {
       module: 'CicloLactacaoService',
       method: 'findAll',
@@ -276,8 +276,10 @@ export class LactacaoService implements ISoftDelete {
     const { page = 1, limit = 10 } = paginationDto;
     const { limit: limitValue } = calculatePaginationParams(page, limit);
 
+    const idUsuario = await this.authHelper.getUserId(user);
+    const propriedades = await this.authHelper.getUserPropriedades(idUsuario);
     try {
-      const { registros, total } = await this.cicloRepository.listarTodos(page, limitValue);
+      const { registros, total } = await this.cicloRepository.listarTodos(page, limitValue, propriedades);
 
       this.logger.log(`Busca de ciclos de lactação concluída - ${registros.length} ciclos encontrados (página ${page})`, {
         module: 'CicloLactacaoService',

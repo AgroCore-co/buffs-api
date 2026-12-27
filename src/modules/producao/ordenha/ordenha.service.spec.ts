@@ -23,6 +23,7 @@ describe('OrdenhaService', () => {
 
     authHelper = {
       getUserId: jest.fn(),
+      getUserPropriedades: jest.fn(),
       validatePropriedadeAccess: jest.fn(),
     } as unknown as jest.Mocked<AuthHelperService>;
 
@@ -39,6 +40,7 @@ describe('OrdenhaService', () => {
     service = new OrdenhaService(repository, authHelper, bufaloRepo, cicloRepo, alertasService, logger);
 
     authHelper.getUserId.mockResolvedValue('user-ordenha');
+    authHelper.getUserPropriedades.mockResolvedValue(['prop-1']);
     authHelper.validatePropriedadeAccess.mockResolvedValue();
   });
 
@@ -72,7 +74,9 @@ describe('OrdenhaService', () => {
       total: 1,
     } as any);
 
-    const response = await service.findAll(2, 5);
+    const response = await service.findAll(2, 5, { sub: 'auth-1' });
+
+    expect(repository.listarTodos).toHaveBeenCalledWith(2, 5, ['prop-1']);
 
     expect(response).toHaveProperty('data');
     expect(response).toHaveProperty('meta');
@@ -84,6 +88,15 @@ describe('OrdenhaService', () => {
       hasNextPage: false,
       hasPrevPage: true,
     });
+  });
+
+  it('consulta apenas as propriedades da identidade atual', async () => {
+    repository.listarTodos.mockResolvedValue({ registros: [], total: 0 } as any);
+    authHelper.getUserPropriedades.mockResolvedValueOnce(['prop-a']).mockResolvedValueOnce(['prop-b']);
+    await service.findAll(1, 10, { sub: 'usuario-a' });
+    await service.findAll(1, 10, { sub: 'usuario-b' });
+    expect(repository.listarTodos).toHaveBeenNthCalledWith(1, 1, 10, ['prop-a']);
+    expect(repository.listarTodos).toHaveBeenNthCalledWith(2, 1, 10, ['prop-b']);
   });
 
   it('não apresenta macho com ciclo ativo entre fêmeas em lactação', async () => {

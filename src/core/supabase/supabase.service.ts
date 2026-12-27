@@ -4,7 +4,8 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 @Injectable()
 export class SupabaseService {
-  private supabase: SupabaseClient;
+  private supabaseUrl: string;
+  private supabaseKey: string;
   private adminSupabase: SupabaseClient;
 
   constructor(private readonly configService: ConfigService) {
@@ -20,8 +21,8 @@ export class SupabaseService {
       throw new Error('Supabase Service Role Key deve ser fornecida para operações administrativas!');
     }
 
-    // Cliente normal (para operações regulares)
-    this.supabase = createClient(supabaseUrl, supabaseKey);
+    this.supabaseUrl = supabaseUrl;
+    this.supabaseKey = supabaseKey;
 
     // Cliente admin (para operações administrativas como createUser)
     this.adminSupabase = createClient(supabaseUrl, supabaseServiceRoleKey, {
@@ -33,7 +34,10 @@ export class SupabaseService {
   }
 
   getClient(): SupabaseClient {
-    return this.supabase;
+    // Cada operação de autenticação recebe seu próprio estado de sessão.
+    return createClient(this.supabaseUrl, this.supabaseKey, {
+      auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
+    });
   }
 
   getAdminClient(): SupabaseClient {

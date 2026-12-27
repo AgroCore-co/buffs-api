@@ -9,11 +9,9 @@ import {
   UseGuards,
   ParseUUIDPipe,
   HttpCode,
-  UseInterceptors,
   Query,
   HttpStatus,
 } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
 import { BufaloService } from './bufalo.service';
 import { CreateBufaloDto, UpdateBufaloDto, UpdateGrupoBufaloDto, FiltroAvancadoBufaloDto, CategoriaABCB, InativarBufaloDto } from './dto';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
@@ -96,8 +94,6 @@ export class BufaloController {
   }
 
   @Get('categoria/:categoria')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(600000) // 10 minutos - categorias mudam menos
   @ApiOperation({ summary: 'Lista búfalos por categoria ABCB' })
   @ApiParam({ name: 'categoria', description: 'Categoria ABCB', enum: CategoriaABCB })
   @ApiResponse({ status: 200, description: 'Búfalos da categoria retornados com sucesso.' })
