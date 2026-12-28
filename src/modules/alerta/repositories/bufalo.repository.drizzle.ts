@@ -20,12 +20,13 @@ export class BufaloRepositoryDrizzle {
    */
   async buscarBufaloCompleto(id_bufalo: string) {
     try {
-      return await this.databaseService.db.query.bufalo.findFirst({
-        where: eq(bufalo.idBufalo, id_bufalo),
+      const animal = await this.databaseService.db.query.bufalo.findFirst({
+        where: and(eq(bufalo.idBufalo, id_bufalo), isNull(bufalo.deletedAt)),
         with: {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -35,6 +36,8 @@ export class BufaloRepositoryDrizzle {
           },
         },
       });
+      if (animal && animal.grupo?.idPropriedade !== animal.idPropriedade) return { ...animal, grupo: null };
+      return animal;
     } catch (error) {
       this.logger.logError(error, {
         repository: 'BufaloRepositoryDrizzle',
@@ -54,8 +57,8 @@ export class BufaloRepositoryDrizzle {
         return [];
       }
 
-      return await this.databaseService.db.query.bufalo.findMany({
-        where: inArray(bufalo.idBufalo, ids_bufalos),
+      const animais: Array<{ idBufalo: string; nome: string | null; idPropriedade: string | null; dtNascimento: string | null; grupo?: { idPropriedade: string | null; nomeGrupo: string | null } | null; propriedade?: { nome: string | null } | null }> = await this.databaseService.db.query.bufalo.findMany({
+        where: and(inArray(bufalo.idBufalo, ids_bufalos), isNull(bufalo.deletedAt)),
         columns: {
           idBufalo: true,
           nome: true,
@@ -66,6 +69,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -75,6 +79,10 @@ export class BufaloRepositoryDrizzle {
           },
         },
       });
+      return animais.map(animal => ({
+        ...animal,
+        grupo: animal.grupo?.idPropriedade === animal.idPropriedade ? animal.grupo : null,
+      }));
     } catch (error) {
       this.logger.logError(error, {
         repository: 'BufaloRepositoryDrizzle',

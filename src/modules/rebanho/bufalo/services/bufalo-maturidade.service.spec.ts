@@ -154,12 +154,12 @@ describe('BufaloMaturidadeService', () => {
         },
       ];
 
-      bufaloRepo.updateMany.mockResolvedValue([]);
+      bufaloRepo.updateMany.mockResolvedValue([{ idBufalo: "gravado" }] as any);
 
       const count = await service.atualizarMaturidadeSeNecessario(bufalos);
 
       expect(count).toBe(1);
-      expect(bufaloRepo.updateMany).toHaveBeenCalledWith(['bufalo-1'], { nivel_maturidade: NivelMaturidade.TOURO });
+      expect(bufaloRepo.updateMany).toHaveBeenCalledWith(['bufalo-1'], { nivelMaturidade: NivelMaturidade.TOURO }, undefined);
     });
 
     it('não deve atualizar búfalos com maturidade correta', async () => {
@@ -232,7 +232,7 @@ describe('BufaloMaturidadeService', () => {
         },
       ];
 
-      bufaloRepo.updateMany.mockResolvedValue([]);
+      bufaloRepo.updateMany.mockResolvedValue([{ idBufalo: "gravado" }] as any);
 
       const count = await service.atualizarMaturidadeSeNecessario(bufalos);
 

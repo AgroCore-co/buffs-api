@@ -52,7 +52,7 @@ export class BufaloMaturidadeService {
    * @param bufalos Array de búfalos para verificar
    * @returns Número de búfalos atualizados
    */
-  async atualizarMaturidadeSeNecessario(bufalos: any[]): Promise<number> {
+  async atualizarMaturidadeSeNecessario(bufalos: any[], idPropriedade?: string): Promise<number> {
     if (!bufalos || bufalos.length === 0) {
       return 0;
     }
@@ -61,19 +61,22 @@ export class BufaloMaturidadeService {
 
     for (const bufalo of bufalos) {
       try {
-        if (!bufalo.dt_nascimento || !bufalo.sexo || !bufalo.status) {
+        const nascimento = bufalo.dtNascimento ?? bufalo.dt_nascimento;
+        const nivel = bufalo.nivelMaturidade ?? bufalo.nivel_maturidade;
+        const id = bufalo.idBufalo ?? bufalo.id_bufalo;
+        if (!id || !nascimento || !bufalo.sexo || !bufalo.status) {
           continue; // Pula búfalos sem dados essenciais ou inativos
         }
 
-        const birthDate = new Date(bufalo.dt_nascimento);
+        const birthDate = new Date(nascimento);
         const sexo = bufalo.sexo as SexoBufalo;
 
         const maturityInfo = BufaloMaturityUtils.getMaturityInfo(birthDate, sexo);
 
         // Verifica se precisa atualizar
-        if (bufalo.nivel_maturidade !== maturityInfo.maturityLevel) {
+        if (nivel !== maturityInfo.maturityLevel) {
           atualizacoes.push({
-            id_bufalo: bufalo.id_bufalo,
+            id_bufalo: id,
             nivel_maturidade: maturityInfo.maturityLevel,
           });
 
@@ -89,6 +92,7 @@ export class BufaloMaturidadeService {
       }
     }
 
+    let totalGravado = 0;
     // Atualiza em batch se houver mudanças
     if (atualizacoes.length > 0) {
       try {
@@ -106,16 +110,17 @@ export class BufaloMaturidadeService {
 
         // Atualiza cada grupo
         for (const [nivel, ids] of Object.entries(porMaturidade)) {
-          await this.bufaloRepo.updateMany(ids, { nivel_maturidade: nivel });
+          const registros = await this.bufaloRepo.updateMany(ids, { nivelMaturidade: nivel as NivelMaturidade }, idPropriedade);
+          totalGravado += registros.length;
         }
 
-        this.logger.log(`✅ ${atualizacoes.length} búfalos tiveram maturidade atualizada`);
+        this.logger.log(`✅ ${totalGravado} búfalos tiveram maturidade atualizada`);
       } catch (error) {
         this.logger.error('Erro ao atualizar maturidade em batch:', error);
       }
     }
 
-    return atualizacoes.length;
+    return totalGravado;
   }
 
   /**

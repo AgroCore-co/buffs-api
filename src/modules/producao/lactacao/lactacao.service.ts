@@ -177,7 +177,7 @@ export class LactacaoService implements ISoftDelete {
 
       if (idGrupo) {
         const grupoData = await this.grupoRepository.findById(idGrupo);
-        if (grupoData) grupoNome = grupoData.nomeGrupo;
+        if (grupoData?.idPropriedade === params.id_propriedade) grupoNome = grupoData.nomeGrupo;
       }
 
       let propriedadeNome = 'Não informada';

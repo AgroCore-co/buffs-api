@@ -4,6 +4,8 @@ import { LoggerService } from 'src/core/logger/logger.service';
 import { eq, and, gte, lte, inArray, isNull } from 'drizzle-orm';
 import { dadossanitarios, medicacoes } from 'src/database/schema';
 
+import { vinculoSanitarioNaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 /**
  * Repository Drizzle para busca de dados sanitários.
  * Isola queries do Drizzle da lógica de negócio.
@@ -39,12 +41,12 @@ export class SanitarioRepositoryDrizzle {
         lte(dadossanitarios.dtRetorno, dataFimStr),
       ];
 
-      if (ids_bufalos && ids_bufalos.length > 0) {
+      if (ids_bufalos) {
         conditions.push(inArray(dadossanitarios.idBufalo, ids_bufalos));
       }
 
       return await this.databaseService.db.query.dadossanitarios.findMany({
-        where: and(...conditions),
+        where: and(...conditions, vinculoSanitarioNaPropriedade(this.databaseService.db), isNull(dadossanitarios.deletedAt)),
         columns: {
           idSanit: true,
           idBufalo: true,
@@ -84,7 +86,7 @@ export class SanitarioRepositoryDrizzle {
       const dataLimiteStr = dataLimite.toISOString();
 
       return await this.databaseService.db.query.dadossanitarios.findMany({
-        where: and(eq(dadossanitarios.idBufalo, id_bufalo), gte(dadossanitarios.dtAplicacao, dataLimiteStr)),
+        where: and(eq(dadossanitarios.idBufalo, id_bufalo), gte(dadossanitarios.dtAplicacao, dataLimiteStr), vinculoSanitarioNaPropriedade(this.databaseService.db), isNull(dadossanitarios.deletedAt)),
         columns: {
           idSanit: true,
         },
@@ -115,7 +117,7 @@ export class SanitarioRepositoryDrizzle {
       const dataLimiteStr = dataLimite.toISOString();
 
       return await this.databaseService.db.query.dadossanitarios.findMany({
-        where: and(inArray(dadossanitarios.idBufalo, ids_bufalos), gte(dadossanitarios.dtAplicacao, dataLimiteStr)),
+        where: and(inArray(dadossanitarios.idBufalo, ids_bufalos), gte(dadossanitarios.dtAplicacao, dataLimiteStr), vinculoSanitarioNaPropriedade(this.databaseService.db), isNull(dadossanitarios.deletedAt)),
         columns: {
           idSanit: true,
           idBufalo: true,
@@ -176,12 +178,12 @@ export class SanitarioRepositoryDrizzle {
         inArray(dadossanitarios.idMedicao, idsMedicacoesVacinacao),
       ];
 
-      if (ids_bufalos && ids_bufalos.length > 0) {
+      if (ids_bufalos) {
         conditions.push(inArray(dadossanitarios.idBufalo, ids_bufalos));
       }
 
       const vacinacoes = await this.databaseService.db.query.dadossanitarios.findMany({
-        where: and(...conditions),
+        where: and(...conditions, vinculoSanitarioNaPropriedade(this.databaseService.db), isNull(dadossanitarios.deletedAt)),
         columns: {
           idSanit: true,
           dtAplicacao: true,

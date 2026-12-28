@@ -20,7 +20,6 @@ import {
   ParseBoolPipe,
   HttpCode,
   HttpStatus,
-  NotFoundException,
 } from '@nestjs/common';
 import { AlertasService } from './alerta.service';
 import { CreateAlertaDto, PrioridadeAlerta, NichoAlerta } from './dto/create-alerta.dto';
@@ -280,7 +279,7 @@ export class AlertasController {
     description: 'Alerta não encontrado.',
   })
   async findOne(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
-    return this.validateAlertAccess(id, user);
+    return this.alertasService.findOne(id, await this.getUserProperties(user));
   }
 
   @Patch(':id/visto')
@@ -311,8 +310,7 @@ export class AlertasController {
     description: 'Alerta não encontrado.',
   })
   async setVisto(@Param('id', ParseUUIDPipe) id: string, @Query('status', ParseBoolPipe) status: boolean, @User() user: any) {
-    await this.validateAlertAccess(id, user);
-    return this.alertasService.setVisto(id, status);
+    return this.alertasService.setVisto(id, status, await this.getUserProperties(user));
   }
 
   @Delete(':id')
@@ -331,8 +329,7 @@ export class AlertasController {
     description: 'Alerta não encontrado.',
   })
   async remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
-    await this.validateAlertAccess(id, user);
-    return this.alertasService.remove(id);
+    return this.alertasService.remove(id, await this.getUserProperties(user));
   }
 
   @Post('verificar/:id_propriedade')
@@ -420,14 +417,6 @@ export class AlertasController {
   private async getUserProperties(user: any): Promise<string[]> {
     const userId = await this.authHelperService.getUserId(user);
     return this.authHelperService.getUserPropriedades(userId);
-  }
-
-  private async validateAlertAccess(id: string, user: any) {
-    const alerta = await this.alertasService.findOne(id);
-    const propriedadeId = alerta.idPropriedade;
-    if (!propriedadeId) throw new NotFoundException('Alerta não encontrado.');
-    await this.validatePropertyAccess(propriedadeId, user);
-    return alerta;
   }
 
   private normalizarNichos(nichos?: string | string[]): NichoAlerta[] | undefined {

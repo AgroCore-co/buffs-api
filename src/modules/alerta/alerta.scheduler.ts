@@ -6,6 +6,7 @@ import { AlertaProducaoService } from './services/alerta-producao.service';
 import { AlertaManejoService } from './services/alerta-manejo.service';
 import { AlertaClinicoService } from './services/alerta-clinico.service';
 import { DatabaseService } from '../../core/database/database.service';
+import { executarComLockAgendamento } from '../../core/database/lock-agendamento';
 import { isNull } from 'drizzle-orm';
 import { propriedade } from '../../database/schema';
 import { getErrorMessage, getErrorStack } from 'src/core/utils/error.utils';
@@ -193,11 +194,11 @@ export class AlertasScheduler implements OnModuleInit {
       let totalAlertas = 0;
       for (const prop of propriedades) {
         try {
-          const alertas = await callback(prop.id_propriedade);
-          totalAlertas += alertas;
-          if (alertas > 0) {
-            this.logger.log(`   ✅ ${prop.nome}: ${alertas} alertas criados`);
-          }
+          await executarComLockAgendamento(this.databaseService.getPool(), `alertas:${horario}:${prop.id_propriedade}`, async () => {
+            const alertas = await callback(prop.id_propriedade);
+            totalAlertas += alertas;
+            if (alertas > 0) this.logger.log(`Propriedade ${prop.id_propriedade} com ${alertas} alertas criados.`);
+          });
         } catch (error: unknown) {
           this.logger.error(`   ❌ Erro na propriedade ${prop.nome}: ${getErrorMessage(error)}`);
         }

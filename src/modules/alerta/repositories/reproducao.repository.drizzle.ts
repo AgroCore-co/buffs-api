@@ -1,8 +1,10 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, lte, desc, inArray, asc } from 'drizzle-orm';
+import { eq, and, isNull, lte, desc, inArray, asc } from 'drizzle-orm';
 import { dadosreproducao } from 'src/database/schema';
+
+import { vinculosDaCoberturaNaPropriedade } from '../../../core/database/vinculos-propriedade';
 
 /**
  * Repository Drizzle para busca de dados de reprodução.
@@ -27,7 +29,7 @@ export class ReproducaoRepositoryDrizzle {
       }
 
       return await this.databaseService.db.query.dadosreproducao.findMany({
-        where: conditions.length > 1 ? and(...conditions) : conditions[0],
+        where: and(...conditions, vinculosDaCoberturaNaPropriedade(this.databaseService.db), isNull(dadosreproducao.deletedAt)),
         columns: {
           idReproducao: true,
           dtEvento: true,
@@ -61,7 +63,7 @@ export class ReproducaoRepositoryDrizzle {
       }
 
       return await this.databaseService.db.query.dadosreproducao.findMany({
-        where: and(...conditions),
+        where: and(...conditions, vinculosDaCoberturaNaPropriedade(this.databaseService.db), isNull(dadosreproducao.deletedAt)),
         columns: {
           idReproducao: true,
           dtEvento: true,
@@ -87,7 +89,7 @@ export class ReproducaoRepositoryDrizzle {
   async buscarUltimaCobertura(id_bufala: string) {
     try {
       return await this.databaseService.db.query.dadosreproducao.findFirst({
-        where: eq(dadosreproducao.idBufala, id_bufala),
+        where: and(eq(dadosreproducao.idBufala, id_bufala), vinculosDaCoberturaNaPropriedade(this.databaseService.db), isNull(dadosreproducao.deletedAt)),
         columns: {
           dtEvento: true,
           status: true,
@@ -115,7 +117,7 @@ export class ReproducaoRepositoryDrizzle {
       }
 
       return await this.databaseService.db.query.dadosreproducao.findMany({
-        where: inArray(dadosreproducao.idBufala, ids_bufalas),
+        where: and(inArray(dadosreproducao.idBufala, ids_bufalas), vinculosDaCoberturaNaPropriedade(this.databaseService.db), isNull(dadosreproducao.deletedAt)),
         columns: {
           idBufala: true,
           dtEvento: true,

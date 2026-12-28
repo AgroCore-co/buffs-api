@@ -1,8 +1,10 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, gte, desc, inArray } from 'drizzle-orm';
+import { eq, and, isNull, gte, desc, inArray } from 'drizzle-orm';
 import { dadoslactacao } from 'src/database/schema';
+
+import { vinculosDaOrdenhaNaPropriedade } from '../../../core/database/vinculos-propriedade';
 
 /**
  * Repository Drizzle para busca de dados de produção.
@@ -35,7 +37,7 @@ export class ProducaoRepositoryDrizzle {
       }
 
       return await this.databaseService.db.query.dadoslactacao.findMany({
-        where: and(...conditions),
+        where: and(...conditions, vinculosDaOrdenhaNaPropriedade(this.databaseService.db), isNull(dadoslactacao.deletedAt)),
         columns: {
           idBufala: true,
           qtOrdenha: true,
@@ -65,7 +67,7 @@ export class ProducaoRepositoryDrizzle {
       const dataLimiteStr = dataLimite.toISOString();
 
       return await this.databaseService.db.query.dadoslactacao.findMany({
-        where: and(eq(dadoslactacao.idBufala, id_bufala), gte(dadoslactacao.dtOrdenha, dataLimiteStr)),
+        where: and(eq(dadoslactacao.idBufala, id_bufala), gte(dadoslactacao.dtOrdenha, dataLimiteStr), vinculosDaOrdenhaNaPropriedade(this.databaseService.db), isNull(dadoslactacao.deletedAt)),
         columns: {
           idLact: true,
           dtOrdenha: true,
@@ -99,7 +101,7 @@ export class ProducaoRepositoryDrizzle {
       const dataLimiteStr = dataLimite.toISOString();
 
       return await this.databaseService.db.query.dadoslactacao.findMany({
-        where: and(inArray(dadoslactacao.idBufala, ids_bufalas), gte(dadoslactacao.dtOrdenha, dataLimiteStr)),
+        where: and(inArray(dadoslactacao.idBufala, ids_bufalas), gte(dadoslactacao.dtOrdenha, dataLimiteStr), vinculosDaOrdenhaNaPropriedade(this.databaseService.db), isNull(dadoslactacao.deletedAt)),
         columns: {
           idBufala: true,
           idLact: true,

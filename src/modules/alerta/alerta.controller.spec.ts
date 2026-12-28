@@ -23,11 +23,13 @@ describe('AlertasController - escopo de propriedade', () => {
     await expect((controller as any).create({ id_propriedade: 'permitida', animal_id: 'animal' }, user)).rejects.toThrow();
     expect(alertas.create).not.toHaveBeenCalled();
   });
-  it.each(['findOne', 'setVisto', 'remove'])('rejeita %s em alerta de outra propriedade', async (method) => {
-    alertas.findOne.mockResolvedValue({ idPropriedade: 'outra' });
-    const action = method === 'setVisto' ? (controller as any)[method]('alerta', true, user) : (controller as any)[method]('alerta', user);
-    await expect(action).rejects.toBeInstanceOf(NotFoundException);
-    if (method !== 'findOne') expect(alertas[method]).not.toHaveBeenCalled();
+  it('envia somente o escopo corrente para consultas e mutações por ID', async () => {
+    await controller.findOne('alerta', user);
+    await controller.setVisto('alerta', true, user);
+    await controller.remove('alerta', user);
+    expect(alertas.findOne).toHaveBeenCalledWith('alerta', ['permitida']);
+    expect(alertas.setVisto).toHaveBeenCalledWith('alerta', true, ['permitida']);
+    expect(alertas.remove).toHaveBeenCalledWith('alerta', ['permitida']);
   });
   it('limita a lista global às propriedades autorizadas', async () => {
     await (controller as any).findAll(undefined, undefined, undefined, undefined, undefined, undefined, user);

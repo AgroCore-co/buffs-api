@@ -103,6 +103,7 @@ export class DadosSanitariosService implements ISoftDelete {
             grupo: {
               columns: {
                 nomeGrupo: true,
+                idPropriedade: true,
               },
             },
             propriedade: {
@@ -114,7 +115,7 @@ export class DadosSanitariosService implements ISoftDelete {
         });
 
         if (bufaloData) {
-          const grupoNome = bufaloData.grupo?.nomeGrupo || 'Não informado';
+          const grupoNome = bufaloData.grupo?.idPropriedade === bufaloData.idPropriedade ? bufaloData.grupo?.nomeGrupo : 'Não informado';
           const propriedadeNome = bufaloData.propriedade?.nome || 'Não informada';
 
           await this.alertasService.createIfNotExists({

@@ -103,7 +103,7 @@ export class OrdenhaService implements ISoftDelete {
       // Buscar dados da búfala para o alerta
       const bufala = await this.bufaloRepository.findById(dto.idBufala);
       const nomeBufala = bufala?.nome || 'Desconhecida';
-      const grupoNome = bufala?.grupo?.nomeGrupo || 'Não informado';
+      const grupoNome = bufala?.grupo?.idPropriedade === dto.idPropriedade ? bufala.grupo.nomeGrupo : 'Não informado';
       const propriedadeNome = bufala?.propriedade?.nome || 'Não informada';
 
       // Determinar prioridade baseada no tipo de ocorrência

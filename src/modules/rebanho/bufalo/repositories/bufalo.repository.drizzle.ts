@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, or, inArray, ilike, sql, desc, asc, count, isNull } from 'drizzle-orm';
+import { eq, and, or, inArray, ilike, sql, desc, asc, count, isNull, gt, exists } from 'drizzle-orm';
 import { bufalo, raca, grupo, propriedade, materialgenetico } from 'src/database/schema';
 
 /**
@@ -19,8 +19,6 @@ import { bufalo, raca, grupo, propriedade, materialgenetico } from 'src/database
  */
 @Injectable()
 export class BufaloRepositoryDrizzle {
-  private static readonly MATURITY_JOB_LOCK_KEY = 884221;
-
   constructor(private readonly databaseService: DatabaseService) {}
 
   /**
@@ -658,7 +656,7 @@ export class BufaloRepositoryDrizzle {
    * Atualiza múltiplos búfalos em lote.
    * Equivalente ao método original updateMany().
    */
-  async updateMany(ids: string[], data: any) {
+  async updateMany(ids: string[], data: Pick<typeof bufalo.$inferInsert, 'nivelMaturidade'>, idPropriedade?: string) {
     try {
       const db = this.databaseService.db;
 
@@ -667,7 +665,10 @@ export class BufaloRepositoryDrizzle {
         updatedAt: new Date().toISOString(),
       };
 
-      const result = await db.update(bufalo).set(updateData).where(inArray(bufalo.idBufalo, ids)).returning();
+      const result = await db.update(bufalo).set(updateData).where(and(
+        inArray(bufalo.idBufalo, ids), eq(bufalo.status, true), isNull(bufalo.deletedAt),
+        idPropriedade ? and(eq(bufalo.idPropriedade, idPropriedade), this.propriedadeAtivaDoAnimal()) : undefined,
+      )).returning();
 
       return result;
     } catch (error) {
@@ -960,29 +961,25 @@ export class BufaloRepositoryDrizzle {
     }
   }
 
-  /**
-   * Tenta adquirir lock distribuído no PostgreSQL para execução do scheduler.
-   */
-  async tryAcquireMaturityJobLock(): Promise<boolean> {
-    try {
-      const result = await this.databaseService
-        .getPool()
-        .query<{ locked: boolean }>('SELECT pg_try_advisory_lock($1) AS locked', [BufaloRepositoryDrizzle.MATURITY_JOB_LOCK_KEY]);
-
-      return result.rows[0]?.locked === true;
-    } catch (error) {
-      throw new InternalServerErrorException(`Erro ao adquirir lock de maturidade: ${error.message}`);
-    }
+  private propriedadeAtivaDoAnimal() {
+    return exists(this.databaseService.db.select({ id: propriedade.idPropriedade }).from(propriedade)
+      .where(and(eq(propriedade.idPropriedade, bufalo.idPropriedade), isNull(propriedade.deletedAt))));
   }
 
-  /**
-   * Libera lock distribuído no PostgreSQL para execução do scheduler.
-   */
-  async releaseMaturityJobLock(): Promise<void> {
-    try {
-      await this.databaseService.getPool().query('SELECT pg_advisory_unlock($1)', [BufaloRepositoryDrizzle.MATURITY_JOB_LOCK_KEY]);
-    } catch (error) {
-      throw new InternalServerErrorException(`Erro ao liberar lock de maturidade: ${error.message}`);
-    }
+  async listarPropriedadesAtivasParaMaturidade() {
+    return this.databaseService.db.select({ id: propriedade.idPropriedade }).from(propriedade)
+      .where(isNull(propriedade.deletedAt));
+  }
+
+  async paginaParaMaturidade(idPropriedade: string, depois?: string) {
+    return this.databaseService.db.select({
+      idBufalo: bufalo.idBufalo,
+      dtNascimento: bufalo.dtNascimento,
+      sexo: bufalo.sexo,
+      status: bufalo.status,
+      nivelMaturidade: bufalo.nivelMaturidade,
+    }).from(bufalo).where(and(eq(bufalo.idPropriedade, idPropriedade), eq(bufalo.status, true), isNull(bufalo.deletedAt),
+      this.propriedadeAtivaDoAnimal(), depois ? gt(bufalo.idBufalo, depois) : undefined))
+      .orderBy(asc(bufalo.idBufalo)).limit(1000);
   }
 }

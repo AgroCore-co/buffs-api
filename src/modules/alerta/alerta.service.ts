@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException, NotFoundException, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException, NotFoundException, Logger } from '@nestjs/common';
 import { CreateAlertaDto, PrioridadeAlerta } from './dto/create-alerta.dto';
 import { PaginationDto } from '../../core/dto/pagination.dto';
 import { PaginatedResponse } from '../../core/dto/pagination.dto';
@@ -100,6 +100,7 @@ export class AlertasService {
 
       const { data, error } = await this.alertaRepo.create(alertaParaInserir);
 
+      if (error instanceof BadRequestException) throw error;
       if (error || !data) {
         this.logger.error(`Erro ao criar alerta: ${getErrorMessage(error)}`);
         throw new InternalServerErrorException(`Falha ao criar o alerta: ${getErrorMessage(error)}`);
@@ -107,7 +108,7 @@ export class AlertasService {
 
       return formatDateFields(data, ['data_alerta']);
     } catch (error: unknown) {
-      throw error instanceof InternalServerErrorException ? error : new InternalServerErrorException('Ocorreu um erro inesperado ao criar o alerta.');
+      throw error instanceof InternalServerErrorException || error instanceof BadRequestException ? error : new InternalServerErrorException('Ocorreu um erro inesperado ao criar o alerta.');
     }
   }
 
@@ -515,8 +516,8 @@ export class AlertasService {
    * @param id - O ID UUID do alerta.
    * @returns O objeto do alerta correspondente.
    */
-  async findOne(id: string) {
-    const { data, error } = await this.alertaRepo.findOne(id);
+  async findOne(id: string, propriedades?: string[]) {
+    const { data, error } = await this.alertaRepo.findOne(id, propriedades);
 
     if (error) {
       // Erro específico para quando o registro não é encontrado
@@ -557,11 +558,8 @@ export class AlertasService {
    * @throws NotFoundException - Se o alerta não for encontrado
    * @throws InternalServerErrorException - Se houver erro ao atualizar
    */
-  async setVisto(id: string, visto: boolean) {
-    // Garante que o alerta existe antes de atualizar
-    await this.findOne(id);
-
-    const { data, error } = await this.alertaRepo.update(id, { visto });
+  async setVisto(id: string, visto: boolean, propriedades: string[]) {
+    const { data, error } = await this.alertaRepo.update(id, { visto }, propriedades);
 
     if (error) {
       // Pode acontecer se o item for deletado entre a verificação e a atualização
@@ -595,11 +593,9 @@ export class AlertasService {
    * Remove um alerta do banco de dados.
    * @param id - O ID UUID do alerta a ser removido.
    */
-  async remove(id: string) {
-    // Garante que o alerta existe antes de deletar
-    await this.findOne(id);
-
-    const { error } = await this.alertaRepo.remove(id);
+  async remove(id: string, propriedades: string[]) {
+    const { error } = await this.alertaRepo.remove(id, propriedades);
+    if ((error as { code?: string } | null)?.code === 'PGRST116') throw new NotFoundException('Alerta não encontrado.');
 
     if (error) {
       throw new InternalServerErrorException(`Falha ao remover o alerta: ${getErrorMessage(error)}`);

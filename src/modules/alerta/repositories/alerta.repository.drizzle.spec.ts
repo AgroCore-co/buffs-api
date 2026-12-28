@@ -1,3 +1,5 @@
+import { drizzle } from 'drizzle-orm/node-postgres';
+import { bufalo } from '../../../database/schema';
 import { PgDialect } from 'drizzle-orm/pg-core';
 import { AlertaRepositoryDrizzle } from './alerta.repository.drizzle';
 
@@ -5,7 +7,10 @@ describe('AlertaRepositoryDrizzle - escopo das listagens', () => {
   it('aplica filtro por propriedade na lista e na contagem, inclusive para escopo vazio', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const where = jest.fn().mockResolvedValue([{ count: 0 }]);
-    const db = { query: { alertas: { findMany } }, select: () => ({ from: () => ({ where }) }) };
+    const builder = drizzle.mock();
+    const db = { query: { alertas: { findMany } }, select: (colunas: any) => ({
+      from: (tabela: any) => tabela === bufalo ? builder.select(colunas).from(bufalo) : ({ where }),
+    }) };
     const repo = new AlertaRepositoryDrizzle({ db } as any, { logError: jest.fn() } as any);
     const dialect = new PgDialect();
     await repo.findAll({ propriedades: ['prop-a'], limit: 10, offset: 0 });
@@ -21,10 +26,10 @@ describe('AlertaRepositoryDrizzle - escopo das listagens', () => {
   });
 
   it('registra exclusão lógica e atualiza o cursor de sincronização', async () => {
-    const where = jest.fn().mockResolvedValue(undefined);
+    const where = jest.fn().mockReturnValue({ returning: jest.fn().mockResolvedValue([{ id: 'alerta' }]) });
     const set = jest.fn().mockReturnValue({ where });
-    const repo = new AlertaRepositoryDrizzle({ db: { update: () => ({ set }) } } as any, { logError: jest.fn() } as any);
-    const resultado = await repo.remove('alerta');
+    const repo = new AlertaRepositoryDrizzle({ db: { update: () => ({ set }), select: drizzle.mock().select.bind(drizzle.mock()) } } as any, { logError: jest.fn() } as any);
+    const resultado = await repo.remove('alerta', ['fazenda-a']);
     expect(resultado.error).toBeNull();
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ deletedAt: expect.anything(), updatedAt: expect.anything() }));
   });

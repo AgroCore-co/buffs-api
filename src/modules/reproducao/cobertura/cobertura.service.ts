@@ -485,7 +485,7 @@ export class CoberturaService implements ISoftDelete {
             let grupoNome = 'Não informado';
             if (bufalaData.idGrupo) {
               const grupoData = await this.databaseService.db.query.grupo.findFirst({
-                where: (grupo, { eq }) => eq(grupo.idGrupo, bufalaData.idGrupo),
+                where: (grupo, { and, eq, isNull }) => and(eq(grupo.idGrupo, bufalaData.idGrupo), eq(grupo.idPropriedade, cobertura.idPropriedade), isNull(grupo.deletedAt)),
                 columns: { nomeGrupo: true },
               });
               if (grupoData) {
