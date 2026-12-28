@@ -7,7 +7,7 @@ import { SupabaseService } from '../../core/supabase/supabase.service';
 import { AuthHelperService } from '../../core/services/auth-helper.service';
 import { SignUpProprietarioDto } from './dto/signup-proprietario.dto';
 import { SignUpFuncionarioDto } from './dto/signup-funcionario.dto';
-import { Cargo } from '../usuario/enums/cargo.enum';
+import { Cargo, CARGOS_ADMINISTRACAO, ehCargoFuncionario, podeAdministrarCargo } from '../usuario/enums/cargo.enum';
 import { formatDateFields } from '../../core/utils/date-formatter.utils';
 
 /**
@@ -101,119 +101,49 @@ export class AuthFacadeService {
     }
   }
 
-  /**
-   * Registra um funcionário: cria conta Supabase Auth + perfil + vincula propriedades
-   * @param dto Dados do funcionário
-   * @param authIdProprietario auth_id do proprietário que está criando
-   */
-  async registerFuncionario(dto: SignUpFuncionarioDto, authIdProprietario: string) {
-    this.logger.log('[AuthFacade] Iniciando registro de funcionário', {
-      email: dto.email,
-      cargo: dto.cargo,
-      proprietarioAuthId: authIdProprietario,
-    });
+  async registerFuncionario(dto: SignUpFuncionarioDto, authId: string) {
+    if (!dto.idPropriedade) throw new BadRequestException('Informe a propriedade do funcionário.');
+    if (!ehCargoFuncionario(dto.cargo)) throw new BadRequestException('Cargo de funcionário inválido.');
 
-    // 1. Buscar solicitante autenticado e suas propriedades
-    const proprietario = await this.usuarioRepository.buscarPorAuthId(authIdProprietario);
-    if (!proprietario) {
-      throw new ForbiddenException('Perfil local do solicitante não encontrado.');
+    const solicitante = await this.authHelper.getUserId({ sub: authId });
+    const cargoLocal = await this.authHelper.exigirCargoNaPropriedade(solicitante, dto.idPropriedade, CARGOS_ADMINISTRACAO);
+    if (!podeAdministrarCargo(cargoLocal, dto.cargo)) {
+      throw new ForbiddenException('Sem permissão para atribuir este cargo na propriedade.');
+    }
+    if (await this.usuarioRepository.existePorEmail(dto.email)) {
+      throw new ConflictException('Email já cadastrado no sistema.');
     }
 
-    let propriedadesDoSolicitante: string[] = [];
+    const { user } = await this.authService.signUp(dto.email, dto.password, { nome: dto.nome, telefone: dto.telefone });
+    if (!user.id || !user.identities?.length || await this.usuarioRepository.existePorEmailOuAuthId(dto.email, user.id)) {
+      throw new ConflictException('Não foi possível criar uma nova identidade para este email.');
+    }
+
     try {
-      // Usa AuthHelper para cobrir propriedades como dono e como funcionário (ex.: GERENTE).
-      propriedadesDoSolicitante = await this.authHelper.getUserPropriedades(proprietario.idUsuario);
-    } catch (error) {
-      this.logger.logError(error, {
-        module: 'AuthFacade',
-        method: 'registerFuncionario',
-        context: 'resolver_propriedades_solicitante',
-        solicitanteId: proprietario.idUsuario,
-      });
-      throw new BadRequestException('Você precisa ter ao menos uma propriedade cadastrada para criar funcionários');
-    }
-
-    if (propriedadesDoSolicitante.length === 0) {
-      throw new BadRequestException('Você precisa ter ao menos uma propriedade cadastrada para criar funcionários');
-    }
-
-    // 2. Validar propriedade específica se fornecida
-    if (dto.idPropriedade && !propriedadesDoSolicitante.includes(dto.idPropriedade)) {
-      throw new BadRequestException('Propriedade não pertence a você');
-    }
-
-    // 3. Verificar duplicação
-    const existingUser = await this.usuarioRepository.existePorEmail(dto.email);
-    if (existingUser) {
-      throw new ConflictException('Email já cadastrado no sistema');
-    }
-
-    // 4. Criar conta no Supabase Auth
-    let authResult;
-    try {
-      authResult = await this.authService.signUp(dto.email, dto.password, {
-        nome: dto.nome,
-        telefone: dto.telefone,
-        cargo: dto.cargo,
-      });
-    } catch (error) {
-      this.logger.logError(error, {
-        module: 'AuthFacade',
-        method: 'registerFuncionario',
-        context: 'supabase_auth_signup',
-      });
-      throw new BadRequestException(error.message || 'Erro ao criar conta de autenticação');
-    }
-
-    // 5. Criar perfil + vincular propriedades (transação implícita)
-    try {
-      const perfil = await this.usuarioRepository.criarFuncionario({
-        authId: authResult.user.id,
+      const perfil = await this.usuarioPropriedadeRepository.criarFuncionario(solicitante, dto.idPropriedade, {
+        authId: user.id,
         nome: dto.nome,
         email: dto.email,
         telefone: dto.telefone,
-        cargo: dto.cargo,
-        id_endereco: dto.idEndereco,
-      });
-
-      // Vincular à propriedade específica ou a todas do proprietário
-      const propriedadesVinculadas = dto.idPropriedade ? [dto.idPropriedade] : propriedadesDoSolicitante;
-
-      await this.usuarioPropriedadeRepository.vincular(perfil.idUsuario, propriedadesVinculadas);
-      await this.authHelper.invalidarCachePropriedades(perfil.idUsuario);
-
-      this.logger.log('[AuthFacade] Funcionário registrado com sucesso', {
-        userId: perfil.idUsuario,
-        email: dto.email,
-        propriedades: propriedadesVinculadas.length,
-      });
-
+        idEndereco: dto.idEndereco,
+      }, dto.cargo);
       return {
         message: 'Funcionário registrado com sucesso.',
         user: formatDateFields(perfil),
-        propriedades_vinculadas: propriedadesVinculadas,
+        propriedades_vinculadas: [dto.idPropriedade],
       };
     } catch (error) {
-      // Rollback: deletar conta do Supabase Auth
-      this.logger.logError(error, {
-        module: 'AuthFacade',
-        method: 'registerFuncionario',
-        context: 'criar_perfil_rollback',
-        authId: authResult.user.id,
-      });
-
+      // Um conflito concorrente pode ter persistido o perfil desta mesma identidade.
+      // Nesse caso a conta de autenticação continua associada ao cadastro vencedor.
       try {
-        await this.supabaseService.getAdminClient().auth.admin.deleteUser(authResult.user.id);
-        this.logger.log('[AuthFacade] Rollback: conta de autenticação deletada', { authId: authResult.user.id });
-      } catch (rollbackError) {
-        this.logger.logError(rollbackError, {
-          module: 'AuthFacade',
-          method: 'registerFuncionario',
-          context: 'rollback_falhou',
-        });
+        if (!await this.usuarioRepository.buscarPorAuthId(user.id)) {
+          const { error: falha } = await this.supabaseService.getAdminClient().auth.admin.deleteUser(user.id);
+          if (falha) throw falha;
+        }
+      } catch (falha) {
+        this.logger.logError(falha, { module: 'AuthFacade', method: 'registerFuncionario', context: 'compensacao', authId: user.id });
       }
-
-      throw new InternalServerErrorException('Erro ao criar perfil de funcionário. Tente novamente.');
+      throw error;
     }
   }
 }

@@ -5,10 +5,7 @@ import { AuthService } from './auth.service';
 import { AuthFacadeService } from './auth-facade.service';
 import { SignInDto, RefreshDto, SignUpProprietarioDto, SignUpFuncionarioDto } from './dto';
 import { SupabaseAuthGuard } from './guards/auth.guard';
-import { RolesGuard } from './guards/roles.guard';
-import { Roles } from './decorators/roles.decorator';
 import { User } from './decorators/user.decorator';
-import { Cargo } from '../usuario/enums/cargo.enum';
 
 @ApiTags('Autenticação')
 @Controller('auth')
@@ -73,34 +70,13 @@ Cria conta de autenticação no Supabase + perfil de PROPRIETARIO no banco em um
   @Post('signup-funcionario')
   @Throttle({ default: { limit: 5, ttl: 60000 } }) // 5 tentativas por minuto
   @ApiBearerAuth('JWT-auth')
-  @UseGuards(SupabaseAuthGuard, RolesGuard)
-  @Roles(Cargo.PROPRIETARIO, Cargo.GERENTE)
+  @UseGuards(SupabaseAuthGuard)
   @ApiOperation({
     summary: 'Criar funcionário (Apenas PROPRIETARIO ou GERENTE)',
-    description: `**Cria um novo funcionário no sistema**
-
-Cria conta de autenticação + perfil + vincula a propriedades em operação atômica.
-
-**⚠️ Rate Limit:** 5 tentativas por minuto por IP
-
-**Permissões necessárias:**
-- ✅ PROPRIETARIO ou GERENTE
-- ✅ Deve ter pelo menos UMA propriedade cadastrada
-
-**O que acontece:**
-- ✅ Cria conta no Supabase Auth
-- ✅ Cria perfil com cargo especificado (GERENTE, FUNCIONARIO ou VETERINARIO)
-- ✅ Vincula à propriedade especificada OU a todas as propriedades do proprietário
-- ✅ Rollback automático se falhar
-
-**Cargos disponíveis:**
-- **GERENTE:** Pode gerenciar funcionários e visualizar dados
-- **FUNCIONARIO:** Acesso operacional básico
-- **VETERINARIO:** Acesso especializado em saúde animal
-
-**Vinculação de propriedades:**
-- Se \`id_propriedade\` for informado: vincula apenas àquela propriedade
-- Se NÃO informado: vincula a TODAS as propriedades do proprietário`,
+    description: `Cria o perfil e o vínculo em uma única propriedade. Informe idPropriedade.
+Um proprietário pode cadastrar qualquer cargo de funcionário na sua propriedade.
+Um gerente pode cadastrar funcionários e veterinários na propriedade em que é gerente.
+Se a gravação local falhar após o cadastro no Supabase Auth, a API tenta remover a identidade criada.`,
   })
   @ApiResponse({
     status: 201,
@@ -115,7 +91,7 @@ Cria conta de autenticação + perfil + vincula a propriedades em operação at�
           cargo: 'FUNCIONARIO',
           created_at: '28/01/2026 14:35',
         },
-        propriedades_vinculadas: ['prop-uuid-1', 'prop-uuid-2'],
+        propriedades_vinculadas: ['prop-uuid-1'],
       },
     },
   })

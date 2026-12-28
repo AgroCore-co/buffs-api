@@ -7,6 +7,8 @@ import { formatDateFields, formatDateFieldsArray } from '../../../core/utils/dat
 import { LoteRepositoryDrizzle } from './repositories';
 import { GrupoRepositoryDrizzle } from '../../rebanho/grupo/repositories/grupo.repository.drizzle';
 
+import { Cargo } from '../../usuario/enums/cargo.enum';
+
 @Injectable()
 export class LoteService {
   constructor(
@@ -51,7 +53,7 @@ export class LoteService {
 
   async create(createLoteDto: CreateLoteDto, user: any) {
     const userId = await this.authHelper.getUserId(user);
-    await this.authHelper.validatePropriedadeAccess(userId, createLoteDto.idPropriedade);
+    await this.authHelper.exigirCargoNaPropriedade(userId, createLoteDto.idPropriedade, [Cargo.PROPRIETARIO]);
 
     // Valida se o grupo pertence à mesma propriedade (se informado)
     if (createLoteDto.idGrupo) {
@@ -67,7 +69,7 @@ export class LoteService {
 
   async findAllByPropriedade(id_propriedade: string, user: any) {
     const userId = await this.authHelper.getUserId(user);
-    await this.authHelper.validatePropriedadeAccess(userId, id_propriedade);
+    await this.authHelper.exigirCargoNaPropriedade(userId, id_propriedade, [Cargo.PROPRIETARIO]);
 
     const lotes = await this.loteRepo.buscarPorPropriedade(id_propriedade);
 
@@ -88,7 +90,7 @@ export class LoteService {
       throw new NotFoundException(`Lote com ID ${id} não encontrado ou não pertence a este usuário.`);
     }
 
-    await this.authHelper.validatePropriedadeAccess(userId, lote.idPropriedade);
+    await this.authHelper.exigirCargoNaPropriedade(userId, lote.idPropriedade, [Cargo.PROPRIETARIO]);
 
     const { propriedade: _, ...lotePublico } = lote as Record<string, any>;
     return formatDateFields(this.parseGeoMapa(lotePublico));
@@ -97,18 +99,11 @@ export class LoteService {
   async update(id: string, updateLoteDto: UpdateLoteDto, user: any) {
     const loteExistente = await this.findOne(id, user); // Valida a posse do lote que será atualizado
 
-    // Determina a propriedade a ser validada (nova ou existente)
-    const propriedadeParaValidar = updateLoteDto.idPropriedade || loteExistente.idPropriedade;
-
-    // Se a propriedade estiver sendo alterada, valida a posse da nova propriedade
-    if (updateLoteDto.idPropriedade) {
-      const userId = await this.authHelper.getUserId(user);
-      await this.authHelper.validatePropriedadeAccess(userId, updateLoteDto.idPropriedade);
+    if (updateLoteDto.idPropriedade !== undefined && updateLoteDto.idPropriedade !== loteExistente.idPropriedade) {
+      throw new BadRequestException('A propriedade do lote não pode ser alterada.');
     }
-
-    // Valida se o grupo pertence à mesma propriedade (se informado)
-    if (updateLoteDto.idGrupo !== undefined) {
-      await this.validateGrupoOwnership(updateLoteDto.idGrupo, propriedadeParaValidar);
+    if (updateLoteDto.idGrupo) {
+      await this.validateGrupoOwnership(updateLoteDto.idGrupo, loteExistente.idPropriedade);
     }
 
     // geo_mapa é atualizado como string (geometry/PostGIS), será convertido para objeto no parseGeoMapa

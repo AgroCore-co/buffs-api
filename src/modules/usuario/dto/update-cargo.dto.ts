@@ -1,6 +1,6 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEnum, IsNotEmpty } from 'class-validator';
-import { Cargo } from '../enums/cargo.enum';
+import { IsIn, IsNotEmpty, IsUUID } from 'class-validator';
+import { Cargo, CARGOS_FUNCIONARIO } from '../enums/cargo.enum';
 
 /**
  * DTO para atualização de cargo de funcionário
@@ -11,12 +11,17 @@ import { Cargo } from '../enums/cargo.enum';
  * Não permite alteração para/de PROPRIETARIO (regra de negócio).
  */
 export class UpdateCargoDto {
+  @ApiProperty({ description: 'Propriedade do vínculo a ser alterado' })
+  @IsUUID('all')
+  @IsNotEmpty()
+  idPropriedade: string;
+
   @ApiProperty({
     description: 'Novo cargo do funcionário (GERENTE, FUNCIONARIO ou VETERINARIO)',
     enum: [Cargo.GERENTE, Cargo.FUNCIONARIO, Cargo.VETERINARIO],
     example: Cargo.GERENTE,
   })
-  @IsEnum([Cargo.GERENTE, Cargo.FUNCIONARIO, Cargo.VETERINARIO], {
+  @IsIn(CARGOS_FUNCIONARIO, {
     message: 'Cargo deve ser GERENTE, FUNCIONARIO ou VETERINARIO',
   })
   @IsNotEmpty({ message: 'Cargo é obrigatório' })

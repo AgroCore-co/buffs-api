@@ -128,6 +128,7 @@ export class AuthService {
         id: data.user?.id,
         email: data.user?.email,
         metadata: data.user?.user_metadata,
+        identities: data.user?.identities,
       },
       session: data.session,
       message: 'Usuário criado com sucesso. Verifique seu email para confirmar a conta.',

@@ -32,7 +32,8 @@ describe('AuthController', () => {
       password: 'senha123',
       nome: 'Funcionario Teste',
       telefone: '11999998888',
-      cargo: Cargo.FUNCIONARIO as Cargo.FUNCIONARIO,
+      cargo: Cargo.FUNCIONARIO,
+      idPropriedade: "11111111-1111-4111-8111-111111111111",
     };
 
     authFacade.registerFuncionario.mockResolvedValue({ message: 'Funcionário registrado com sucesso.' } as never);

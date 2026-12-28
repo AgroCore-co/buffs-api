@@ -86,8 +86,6 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
   }
 
   @Patch(':id')
-  @UseGuards(RolesGuard)
-  @Roles(Cargo.PROPRIETARIO)
   @ApiOperation({ summary: 'Atualiza uma propriedade' })
   @ApiResponse({ status: 200, description: 'Propriedade atualizada com sucesso.' })
   @ApiResponse({ status: 401, description: 'Não autorizado.' })
@@ -97,8 +95,6 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles(Cargo.PROPRIETARIO)
   @HttpCode(204)
   @ApiOperation({ summary: 'Deleta uma propriedade' })
   @ApiResponse({ status: 204, description: 'Propriedade deletada com sucesso.' })

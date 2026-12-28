@@ -28,7 +28,7 @@ export class EnderecoController {
 
   @Post()
   @UseGuards(RolesGuard)
-  @Roles(Cargo.PROPRIETARIO, Cargo.GERENTE)
+  @Roles(Cargo.PROPRIETARIO)
   @ApiOperation({
     summary: '2. Criar endereço (SEGUNDO PASSO)',
     description: `**FLUXO DE ONBOARDING - PASSO 2/3**
@@ -90,8 +90,6 @@ Cria um endereço que será vinculado à propriedade no próximo passo.
   }
 
   @Patch(':id')
-  @UseGuards(RolesGuard)
-  @Roles(Cargo.PROPRIETARIO, Cargo.GERENTE)
   @ApiOperation({
     summary: 'Atualiza um endereço',
     description: 'Atualiza os dados de um endereço específico pelo ID.',
@@ -106,8 +104,6 @@ Cria um endereço que será vinculado à propriedade no próximo passo.
   }
 
   @Delete(':id')
-  @UseGuards(RolesGuard)
-  @Roles(Cargo.PROPRIETARIO)
   @ApiOperation({
     summary: 'Remove um endereço',
     description: 'Remove um endereço específico do sistema pelo ID.',

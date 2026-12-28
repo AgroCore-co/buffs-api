@@ -98,6 +98,11 @@ export class EnderecoRepositoryDrizzle {
     return result?.endereco || null;
   }
 
+  async listarPropriedadesAtivasDoEndereco(idEndereco: string) {
+    return this.databaseService.db.select({ id: propriedade.idPropriedade }).from(propriedade)
+      .where(and(eq(propriedade.idEndereco, idEndereco), isNull(propriedade.deletedAt)));
+  }
+
   /**
    * Atualiza um endereço
    */

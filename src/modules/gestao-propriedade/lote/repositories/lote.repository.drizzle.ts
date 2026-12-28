@@ -95,7 +95,6 @@ export class LoteRepositoryDrizzle {
     const data: any = { updatedAt: new Date().toISOString() };
 
     if (updateLoteDto.nomeLote !== undefined) data.nomeLote = updateLoteDto.nomeLote;
-    if (updateLoteDto.idPropriedade !== undefined) data.idPropriedade = updateLoteDto.idPropriedade;
     if (updateLoteDto.idGrupo !== undefined) data.idGrupo = updateLoteDto.idGrupo;
     if (updateLoteDto.tipoLote !== undefined) data.tipoLote = updateLoteDto.tipoLote;
     if (updateLoteDto.status !== undefined) data.status = updateLoteDto.status;

@@ -1,7 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
-import { IsEmail, IsString, IsOptional, MinLength, Matches, MaxLength, IsNotEmpty, IsUUID, IsEnum } from 'class-validator';
+import { IsEmail, IsString, IsOptional, MinLength, Matches, MaxLength, IsNotEmpty, IsUUID, IsIn } from 'class-validator';
 import { Transform } from 'class-transformer';
-import { Cargo } from '../../usuario/enums/cargo.enum';
+import { Cargo, CARGOS_FUNCIONARIO, CargoFuncionario } from '../../usuario/enums/cargo.enum';
 
 /**
  * DTO para registro completo de funcionário
@@ -51,11 +51,11 @@ export class SignUpFuncionarioDto {
     enum: [Cargo.GERENTE, Cargo.FUNCIONARIO, Cargo.VETERINARIO],
     example: Cargo.FUNCIONARIO,
   })
-  @IsEnum([Cargo.GERENTE, Cargo.FUNCIONARIO, Cargo.VETERINARIO], {
+  @IsIn(CARGOS_FUNCIONARIO, {
     message: 'Cargo deve ser: GERENTE, FUNCIONARIO ou VETERINARIO',
   })
   @IsNotEmpty({ message: 'Cargo é obrigatório' })
-  cargo: Cargo.GERENTE | Cargo.FUNCIONARIO | Cargo.VETERINARIO;
+  cargo: CargoFuncionario;
 
   @ApiProperty({
     description: 'ID do endereço associado ao funcionário (UUID)',
@@ -70,10 +70,8 @@ export class SignUpFuncionarioDto {
   @ApiProperty({
     description: 'ID da propriedade onde o funcionário irá trabalhar (UUID)',
     example: 'a1b2c3d4-e5f6-7890-abcd-ef1234567890',
-    required: false,
   })
   @IsUUID('all', { message: 'ID da propriedade deve ser um UUID válido' })
-  @IsOptional()
-  @Transform(({ value }) => (value === '' ? undefined : value))
-  idPropriedade?: string;
+  @IsNotEmpty({ message: 'A propriedade é obrigatória' })
+  idPropriedade: string;
 }

@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, index, foreignKey, integer, text, boolean, numeric, unique, primaryKey } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, index, foreignKey, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { geometry } from './custom-types';
 
@@ -790,6 +790,7 @@ export const usuariopropriedade = pgTable(
   {
     idUsuario: uuid('id_usuario').notNull(),
     idPropriedade: uuid('id_propriedade').notNull(),
+    cargo: varchar({ length: 50 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow(),
   },
   (table) => [
@@ -803,6 +804,7 @@ export const usuariopropriedade = pgTable(
       foreignColumns: [usuario.idUsuario],
       name: 'usuariopropriedade_id_usuario_fkey',
     }),
+    check('usuariopropriedade_cargo_valido', sql`cargo IN ('GERENTE', 'FUNCIONARIO', 'VETERINARIO')`),
     primaryKey({ columns: [table.idUsuario, table.idPropriedade], name: 'usuariopropriedade_pkey' }),
   ],
 );

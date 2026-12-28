@@ -63,23 +63,6 @@ export class UsuarioRepositoryDrizzle {
   }
 
   /**
-   * Cria um funcionário (GERENTE, FUNCIONARIO, VETERINARIO)
-   */
-  async criarFuncionario(dados: { authId: string; nome: string; email: string; telefone?: string; cargo: Cargo; id_endereco?: string }) {
-    const data = {
-      authId: dados.authId,
-      nome: dados.nome,
-      email: dados.email,
-      telefone: dados.telefone,
-      cargo: dados.cargo,
-      idEndereco: dados.id_endereco,
-    };
-
-    const [novoUsuario] = await this.db.db.insert(usuario).values(data).returning();
-    return novoUsuario;
-  }
-
-  /**
    * Busca usuário por email
    */
   async buscarPorEmail(email: string) {
@@ -208,19 +191,4 @@ export class UsuarioRepositoryDrizzle {
     return resultado.length > 0;
   }
 
-  /**
-   * Atualiza apenas o cargo de um usuário
-   */
-  async atualizarCargo(idUsuario: string, novoCargo: Cargo) {
-    const [usuarioAtualizado] = await this.db.db
-      .update(usuario)
-      .set({
-        cargo: novoCargo,
-        updatedAt: sql`now()`,
-      })
-      .where(eq(usuario.idUsuario, idUsuario))
-      .returning();
-
-    return usuarioAtualizado;
-  }
 }

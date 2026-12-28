@@ -1,8 +1,10 @@
-import { Injectable, NotFoundException, Logger } from '@nestjs/common';
+import { ForbiddenException, Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { CacheService, CacheKeys } from '../cache';
 import { UsuarioRepositoryDrizzle } from '../../modules/usuario/repositories/usuario.repository.drizzle';
 import { UsuarioPropriedadeRepositoryDrizzle } from '../../modules/usuario/repositories/usuario-propriedade.repository.drizzle';
 import { PropriedadeRepositoryHelper } from '../../modules/usuario/repositories/helper/propriedade.repository.helper';
+
+import { Cargo, ehCargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 
 /**
  * Serviço centralizado para lógica de autenticação e autorização
@@ -37,6 +39,29 @@ export class AuthHelperService {
   /** Resolve o escopo operacional de uma requisição autenticada. */
   async getPropriedadesDoUsuario(user: { sub?: string }): Promise<string[]> {
     return this.getUserPropriedades(await this.getUserId(user));
+  }
+
+  async getCargosPorPropriedade(userId: string): Promise<Map<string, Cargo>> {
+    const [propriedades, vinculos] = await Promise.all([
+      this.propriedadeHelper.listarPorDono(userId),
+      this.usuarioPropriedadeRepository.listarCargosAtivos(userId),
+    ]);
+    const cargos = new Map<string, Cargo>();
+    for (const vinculo of vinculos) {
+      if (ehCargoFuncionario(vinculo.cargo)) cargos.set(vinculo.idPropriedade, vinculo.cargo);
+    }
+    for (const propriedade of propriedades) cargos.set(propriedade, Cargo.PROPRIETARIO);
+    return cargos;
+  }
+
+  async exigirCargoNaPropriedade(userId: string, propriedade: string, permitidos: readonly Cargo[]): Promise<Cargo> {
+    const cargo = (await this.getCargosPorPropriedade(userId)).get(propriedade);
+    if (!cargo || !permitidos.includes(cargo)) throw new ForbiddenException('Sem permissão para esta operação na propriedade.');
+    return cargo;
+  }
+
+  async listarPropriedadesPorCargo(userId: string, permitidos: readonly Cargo[]): Promise<string[]> {
+    return [...await this.getCargosPorPropriedade(userId)].filter(([, cargo]) => permitidos.includes(cargo)).map(([id]) => id);
   }
 
   /** Consulta apenas propriedades ativas e reflete alterações de vínculos sem cache. */

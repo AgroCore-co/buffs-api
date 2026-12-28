@@ -6,6 +6,8 @@ import { UpdateEnderecoDto } from './dto/update-endereco.dto';
 import { formatDateFields, formatDateFieldsArray } from '../../../core/utils/date-formatter.utils';
 import { EnderecoRepositoryDrizzle } from './repositories';
 
+import { Cargo, CARGOS_ADMINISTRACAO } from '../../usuario/enums/cargo.enum';
+
 @Injectable()
 export class EnderecoService {
   constructor(
@@ -78,9 +80,19 @@ export class EnderecoService {
     }
   }
 
+  private async exigirEscopoDeEdicao(id: string, user: { sub?: string }, permitidos: readonly Cargo[]) {
+    const usuario = await this.authHelper.getUserId(user);
+    const [propriedades, administradas] = await Promise.all([
+      this.enderecoRepo.listarPropriedadesAtivasDoEndereco(id),
+      this.authHelper.listarPropriedadesPorCargo(usuario, permitidos),
+    ]);
+    if (!propriedades.length || propriedades.some(({ id }) => !administradas.includes(id)) || !await this.enderecoRepo.buscarPorId(id)) {
+      throw new NotFoundException('Endereço não encontrado.');
+    }
+  }
+
   async update(id: string, updateEnderecoDto: UpdateEnderecoDto, user: any) {
-    // Primeiro verifica se o endereço existe e pertence ao usuario
-    await this.findOne(id, user);
+    await this.exigirEscopoDeEdicao(id, user, CARGOS_ADMINISTRACAO);
 
     try {
       const enderecoAtualizado = await this.enderecoRepo.atualizar(id, updateEnderecoDto);
@@ -92,8 +104,7 @@ export class EnderecoService {
   }
 
   async remove(id: string, user: any) {
-    // Primeiro verifica se o endereço existe e pertence ao usuario
-    await this.findOne(id, user);
+    await this.exigirEscopoDeEdicao(id, user, [Cargo.PROPRIETARIO]);
 
     try {
       await this.enderecoRepo.remover(id);
