@@ -10,7 +10,7 @@ O PostgreSQL ainda não distingue o usuário final da requisição. A política 
 
 ## Conferência do banco configurado
 
-A revisão remota foi somente de leitura. As 23 tabelas de `public` têm RLS habilitado. Os papéis `anon` e `authenticated` tiveram zero tabelas com privilégios efetivos de leitura ou escrita na consulta de metadados. A API ainda se conecta como `postgres` com `BYPASSRLS`. O papel `buffs_api` e a coluna `usuariopropriedade.cargo` ainda não existiam nesse banco.
+A revisão remota foi somente de leitura. As 23 tabelas de `public` têm RLS habilitado. Os papéis `anon` e `authenticated` tiveram zero tabelas com privilégios efetivos de leitura ou escrita na consulta de metadados. Nesse levantamento, a API se conectava como `postgres` com `BYPASSRLS`. O papel `buffs_api` e a coluna `usuariopropriedade.cargo` ainda não existiam nesse banco.
 
 | Pendência histórica | Contagem |
 |---|---:|
@@ -30,6 +30,25 @@ As contagens são por regra. Um registro pode aparecer em mais de uma verificaç
 - Rode o [diagnóstico de integridade](sql/auditar-integridade-postgres.sql). Se houver contagens pendentes, corrija os vínculos legados com base no cadastro ou concilie os brincos repetidos antes de aplicar `0007`. O roteiro informa contagens, sem imprimir registros.
 - Crie, pelo meio seguro de administração do projeto, um login exclusivo para a API, membro de `buffs_api`. Reserve `DIRECT_URL` ao usuário de migração e configure `DATABASE_URL` com esse login. Não conceda acesso ao login para `anon`, `authenticated`, `authenticator` ou `service_role`. Se usar o pooler do Supabase, valide a conexão com o login dedicado. [Papéis do PostgreSQL no Supabase](https://supabase.com/docs/guides/database/postgres/roles)
 - Rode a [auditoria de permissões](sql/auditar-permissoes-postgres.sql) primeiro como administrador e depois como login da aplicação. Confirme que o login efetivo não é dono das tabelas, não tem `BYPASSRLS` ou privilégios administrativos e opera sob RLS. Confira objetos fora da lista de migração, rotinas expostas, papéis herdados e privilégios padrão do criador de novos objetos. A migração mantém as concessões existentes de `service_role`, que deve ficar reservada às integrações administrativas.
-- Faça o teste de fumaça com a nova conexão em homologação. Inclua login, operações de propriedade, saúde, sincronização e agendamentos. A credencial nova e as migrações não foram aplicadas ao banco conectado neste trabalho.
+- Faça o teste de fumaça com a nova conexão em homologação. Inclua login, operações de propriedade, saúde, sincronização e agendamentos. O resultado da aplicação no projeto de teste está registrado abaixo.
 
 As regressões de banco usam PostgreSQL 17 descartável. Cubrem vínculos inconsistentes, preservação e validação do histórico, colisões de brinco, negação a papéis da Data API, rollback de permissões herdadas e operações permitidas e proibidas para o login dedicado. [Roteiro de testes](../../test/seguranca/integridade-e-papel-api-postgres.sh)
+
+## Saneamento e aplicação no projeto de teste
+
+As migrações `0004` a `0007` foram aplicadas no projeto de teste `snvnrhebdsrgoknsmrnp` em uma transação, depois de um ensaio com rollback no mesmo banco. As 41 restrições de escopo foram validadas.
+
+| Correção | Resultado |
+|---|---:|
+| Coberturas com propriedade recuperada pela receptora, com as demais referências compatíveis | 10 |
+| Grupo de outra propriedade desvinculado do búfalo | 1 |
+| Indústria externa desvinculada da coleta | 1 |
+| Medicações externas desvinculadas dos eventos sanitários | 2 |
+| Registros órfãos preservados fora das tabelas operacionais | 2 |
+| Brincos provisórios atribuídos sem fundir animais | 6 |
+
+A tabela administrativa `buffs_migracao.fase1_antes` guarda o estado anterior integral dos registros alterados. O búfalo e o ciclo sem evidência para atribuir propriedade foram arquivados após verificar que nenhuma chave estrangeira apontava para eles. Os vínculos externos foram removidos dos registros operacionais. O brinco duplicado foi mantido no cadastro mais antigo de cada grupo. Os demais animais receberam um código provisório `LEG` distinto. O código anterior permanece no arquivo e, quando vazio, em `brinco_original`.
+
+O [executor de manutenção](../../scripts/aplicar-integridade-fase1.cjs) exige `--projeto-teste` e uma conexão administrativa explícita em `BUFFS_MIGRATION_DATABASE_URL`, por variável ou arquivo indicado com `--conexao-teste`. Ele confere o destino antes de conectar. Sem `--aplicar`, verifica todas as etapas e encerra com rollback. O [roteiro SQL de saneamento](../../drizzle/operacoes/sanear-legado-fase1.sql) roda entre `0004` e `0005`.
+
+O login `buffs_api_login` ficou ativo na configuração local do backend, com a conexão administrativa preservada em `DIRECT_URL`. O [teste HTTP](../../scripts/verificar-api-papel-postgres.cjs) confirma RLS ativo para o login e ausência de acesso ao arquivo administrativo e ao ETL legado. Foram validadas seis respostas HTTP 200 em rotas autorizadas e duas 404 para a propriedade de outro usuário. O teste usa tokens que funcionam apenas na instância local e não autentica pelo serviço externo do Supabase. O isolamento entre propriedades continua sendo aplicado pela API.
