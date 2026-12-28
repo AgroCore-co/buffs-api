@@ -62,7 +62,7 @@ export class RetiradaService implements ISoftDelete {
     }
   }
 
-  async findAll(paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findAll(paginationDto: PaginationDto, user: { sub: string }): Promise<PaginatedResponse<any>> {
     this.logger.log('Iniciando busca de todas as coletas com paginação', {
       module: 'RetiradaService',
       method: 'findAll',
@@ -70,8 +70,10 @@ export class RetiradaService implements ISoftDelete {
 
     const { page = 1, limit = 10 } = paginationDto;
 
+    const propriedades = await this.authHelper.getPropriedadesDoUsuario(user);
+
     try {
-      const { registros, total } = await this.repository.listarTodas(page, limit);
+      const { registros, total } = await this.repository.listarTodas(propriedades, page, limit);
 
       this.logger.log(`Busca de coletas concluída - ${registros.length} coletas encontradas (página ${page})`, {
         module: 'ColetaService',

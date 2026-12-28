@@ -52,15 +52,18 @@ export class RetiradaRepositoryDrizzle {
   /**
    * Lista todas as coletas com paginação (apenas registros ativos)
    */
-  async listarTodas(page: number, limit: number) {
+  async listarTodas(propriedades: string[], page: number, limit: number) {
+    if (propriedades.length === 0) return { registros: [], total: 0 };
+
+    const filtro = and(inArray(coleta.idPropriedade, propriedades), isNull(coleta.deletedAt));
     const offset = (page - 1) * limit;
 
     const [registros, [{ count }]] = await Promise.all([
-      this.databaseService.db.select().from(coleta).where(isNull(coleta.deletedAt)).orderBy(desc(coleta.dtColeta)).limit(limit).offset(offset),
+      this.databaseService.db.select().from(coleta).where(filtro).orderBy(desc(coleta.dtColeta), desc(coleta.idColeta)).limit(limit).offset(offset),
       this.databaseService.db
         .select({ count: sql<number>`count(*)::int` })
         .from(coleta)
-        .where(isNull(coleta.deletedAt)),
+        .where(filtro),
     ]);
 
     return { registros, total: count };

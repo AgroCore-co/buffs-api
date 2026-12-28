@@ -55,9 +55,9 @@ export class RetiradaController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista de coletas retornada com sucesso.' })
-  findAll(@Query() paginationDto: PaginationDto) {
+  findAll(@Query() paginationDto: PaginationDto, @User() user: { sub: string }) {
     this.logger.logApiRequest('GET', '/retiradas', undefined, { module: 'RetiradaController', method: 'findAll' });
-    return this.service.findAll(paginationDto);
+    return this.service.findAll(paginationDto, user);
   }
 
   @Get('propriedade/:id_propriedade')

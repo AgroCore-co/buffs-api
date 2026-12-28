@@ -22,15 +22,18 @@ export class ProducaoDiariaRepositoryDrizzle {
     return novoEstoque;
   }
 
-  async listarTodos(page: number, limit: number) {
+  async listarTodos(propriedades: string[], page: number, limit: number) {
+    if (propriedades.length === 0) return { registros: [], total: 0 };
+
+    const filtro = and(inArray(estoqueleite.idPropriedade, propriedades), isNull(estoqueleite.deletedAt));
     const offset = (page - 1) * limit;
 
     const [registros, [{ count }]] = await Promise.all([
-      this.db.db.select().from(estoqueleite).where(isNull(estoqueleite.deletedAt)).orderBy(desc(estoqueleite.dtRegistro)).limit(limit).offset(offset),
+      this.db.db.select().from(estoqueleite).where(filtro).orderBy(desc(estoqueleite.dtRegistro), desc(estoqueleite.idEstoque)).limit(limit).offset(offset),
       this.db.db
         .select({ count: sql<number>`count(*)::int` })
         .from(estoqueleite)
-        .where(isNull(estoqueleite.deletedAt)),
+        .where(filtro),
     ]);
 
     return { registros, total: count };

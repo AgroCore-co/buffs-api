@@ -59,7 +59,7 @@ export class ProducaoDiariaService implements ISoftDelete {
     }
   }
 
-  async findAll(paginationDto: PaginationDto = {}): Promise<PaginatedResponse<any>> {
+  async findAll(paginationDto: PaginationDto, user: { sub: string }): Promise<PaginatedResponse<any>> {
     this.logger.log('Iniciando busca de todos os registros de estoque de leite com paginação', {
       module: 'ProducaoDiariaService',
       method: 'findAll',
@@ -67,8 +67,10 @@ export class ProducaoDiariaService implements ISoftDelete {
 
     const { page = 1, limit = 10 } = paginationDto;
 
+    const propriedades = await this.authHelper.getPropriedadesDoUsuario(user);
+
     try {
-      const { registros, total } = await this.repository.listarTodos(page, limit);
+      const { registros, total } = await this.repository.listarTodos(propriedades, page, limit);
 
       this.logger.log(`Busca de registros de estoque concluída - ${registros.length} registros encontrados (página ${page})`, {
         module: 'ProducaoDiariaService',

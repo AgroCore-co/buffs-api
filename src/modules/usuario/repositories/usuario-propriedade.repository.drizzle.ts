@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, inArray } from 'drizzle-orm';
+import { eq, and, inArray, isNull } from 'drizzle-orm';
 import { usuariopropriedade, propriedade, usuario } from '../../../database/schema';
 
 @Injectable()
@@ -35,6 +35,17 @@ export class UsuarioPropriedadeRepositoryDrizzle {
       .where(eq(usuariopropriedade.idUsuario, idUsuario));
 
     return resultado.map((r) => r.id_propriedade);
+  }
+
+  /** Lista os vínculos que ainda concedem acesso operacional. */
+  async listarPropriedadesAtivasPorUsuario(idUsuario: string): Promise<string[]> {
+    const resultado = await this.db.db
+      .select({ idPropriedade: propriedade.idPropriedade })
+      .from(usuariopropriedade)
+      .innerJoin(propriedade, eq(propriedade.idPropriedade, usuariopropriedade.idPropriedade))
+      .where(and(eq(usuariopropriedade.idUsuario, idUsuario), isNull(propriedade.deletedAt)));
+
+    return resultado.map(({ idPropriedade }) => idPropriedade);
   }
 
   /**

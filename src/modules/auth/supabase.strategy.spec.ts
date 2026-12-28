@@ -16,8 +16,8 @@ describe('SupabaseStrategy - identidade e autorização', () => {
 
   it('não dá privilégios a uma identidade sem perfil', async () => {
     repository.buscarPorAuthId.mockResolvedValue(null);
-    const user = await strategy.validate({ sub: 'auth-novo', cargo: 'PROPRIETARIO', id_usuario: 'outro' });
-    expect(user).toMatchObject({ id: 'auth-novo', cargo: null, id_usuario: null });
+    await expect(strategy.validate({ sub: 'auth-novo', cargo: 'PROPRIETARIO', id_usuario: 'outro' }))
+      .rejects.toThrow(UnauthorizedException);
   });
 
   it('rejeita token sem sub', async () => {

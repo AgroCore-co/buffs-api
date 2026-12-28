@@ -22,58 +22,35 @@ export class AuthHelperService {
     private readonly cacheService: CacheService,
   ) {}
 
-  /**
-   * Obtém o ID do usuário pelo subject do token JWT; usa email apenas em chamadas legadas sem subject.
-   * Busca o perfil do usuário no banco de dados.
-   *
-   * @param user - Objeto do usuário extraído do token JWT (contém email)
-   * @returns ID do usuário
-   * @throws NotFoundException se o perfil não for encontrado
-   */
+  /** Resolve o perfil local pela identidade autenticada no Supabase. */
   async getUserId(user: { sub?: string; email?: string }): Promise<string> {
-    if (user?.sub) {
-      const perfilUsuario = await this.usuarioRepository.buscarPorAuthId(user.sub);
-      if (!perfilUsuario) throw new NotFoundException('Perfil de usuário não encontrado.');
-      return perfilUsuario.idUsuario;
+    if (!user?.sub) {
+      throw new NotFoundException('Identidade autenticada não encontrada.');
     }
-    if (!user?.email) {
-      throw new NotFoundException('Email do usuário não encontrado no token.');
-    }
-
-    const perfilUsuario = await this.usuarioRepository.buscarPorEmail(user.email);
-
-    if (!perfilUsuario) {
-      this.logger.warn(`Perfil de usuário não encontrado para email: ${user.email}`);
+    const perfil = await this.usuarioRepository.buscarPorAuthId(user.sub);
+    if (!perfil) {
       throw new NotFoundException('Perfil de usuário não encontrado.');
     }
-
-    return perfilUsuario.idUsuario;
+    return perfil.idUsuario;
   }
 
-  /**
-   * Busca todas as propriedades vinculadas ao usuário (como dono OU funcionário), sem cache de autorização.
-   *
-   * @param userId - ID do usuário
-   * @returns Array de IDs das propriedades vinculadas
-   * @throws NotFoundException se o usuário não estiver associado a nenhuma propriedade
-   */
+  /** Resolve o escopo operacional de uma requisição autenticada. */
+  async getPropriedadesDoUsuario(user: { sub?: string }): Promise<string[]> {
+    return this.getUserPropriedades(await this.getUserId(user));
+  }
+
+  /** Consulta apenas propriedades ativas e reflete alterações de vínculos sem cache. */
   async getUserPropriedades(userId: string): Promise<string[]> {
-    // Autorizações devem refletir imediatamente alterações nos vínculos.
-    const propriedadesComoDono = await this.propriedadeHelper.listarPorDono(userId);
-    const propriedadesComoFuncionario = await this.usuarioPropriedadeRepository.listarPropriedadesPorUsuario(userId);
+    const [comoDono, comoFuncionario] = await Promise.all([
+      this.propriedadeHelper.listarPorDono(userId),
+      this.usuarioPropriedadeRepository.listarPropriedadesAtivasPorUsuario(userId),
+    ]);
+    const propriedades = [...new Set([...comoDono, ...comoFuncionario])];
 
-    // 3. Combina ambas as listas
-    const todasPropriedades = [...propriedadesComoDono, ...propriedadesComoFuncionario];
-
-    // Remove duplicatas e filtra nulls
-    const propriedadesUnicas = Array.from(new Set(todasPropriedades.filter((id): id is string => id !== null)));
-
-    if (propriedadesUnicas.length === 0) {
-      this.logger.warn(`Usuário ${userId} não está associado a nenhuma propriedade`);
+    if (propriedades.length === 0) {
       throw new NotFoundException('Usuário não está associado a nenhuma propriedade.');
     }
-
-    return propriedadesUnicas;
+    return propriedades;
   }
 
   /**

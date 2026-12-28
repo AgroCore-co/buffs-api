@@ -53,9 +53,9 @@ export class ProducaoDiariaController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista de registros retornada com sucesso.' })
-  findAll(@Query() paginationDto: PaginationDto) {
+  findAll(@Query() paginationDto: PaginationDto, @User() user: { sub: string }) {
     this.logger.logApiRequest('GET', '/producao-diaria', undefined, { module: 'ProducaoDiariaController', method: 'findAll' });
-    return this.service.findAll(paginationDto);
+    return this.service.findAll(paginationDto, user);
   }
 
   @Get('propriedade/:id_propriedade')

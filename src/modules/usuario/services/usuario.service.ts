@@ -143,17 +143,10 @@ export class UsuarioService {
     }));
   }
 
-  /**
-   * Encontra um perfil de usuário usando seu email.
-   * @param email O email do usuário.
-   */
-  async findOneByEmail(email: string) {
-    this.logger.log(`[UsuarioService] findOneByEmail chamado`, { email });
-
-    const usuario = await this.usuarioRepository.buscarPorEmail(email);
-
+  async findOwnProfile(idUsuario: string) {
+    const usuario = await this.usuarioRepository.buscarPorId(idUsuario);
     if (!usuario) {
-      throw new NotFoundException(`Nenhum perfil de usuário encontrado para o email: ${email}`);
+      throw new NotFoundException('Perfil de usuário não encontrado.');
     }
 
     return {

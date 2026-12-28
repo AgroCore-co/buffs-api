@@ -30,23 +30,13 @@ export class SupabaseStrategy extends PassportStrategy(Strategy, 'jwt') {
       this.logger.logError(new Error('Token sem sub'), {
         module: 'Auth',
         method: 'validate',
-        payload,
       });
       throw new UnauthorizedException('Token inválido');
     }
 
+    let usuario: Awaited<ReturnType<UsuarioRepositoryDrizzle['buscarPorAuthId']>>;
     try {
-      const usuario = await this.usuarioRepository.buscarPorAuthId(payload.sub);
-
-      // ✅ PERMITE acesso mesmo sem perfil (para criar perfil depois)
-      return {
-        ...payload,
-        id: payload.sub,
-        email: payload.email,
-        cargo: usuario?.cargo || null, // null se ainda não criou perfil
-        id_usuario: usuario?.idUsuario || null,
-        nome: usuario?.nome || null,
-      };
+      usuario = await this.usuarioRepository.buscarPorAuthId(payload.sub);
     } catch (err) {
       this.logger.logError(err, {
         module: 'Auth',
@@ -56,5 +46,16 @@ export class SupabaseStrategy extends PassportStrategy(Strategy, 'jwt') {
       });
       throw new UnauthorizedException('Erro ao validar usuário');
     }
+    if (!usuario) {
+      throw new UnauthorizedException('Perfil de usuário não encontrado.');
+    }
+
+    return {
+      ...payload,
+      id: payload.sub,
+      cargo: usuario.cargo,
+      id_usuario: usuario.idUsuario,
+      nome: usuario.nome,
+    };
   }
 }

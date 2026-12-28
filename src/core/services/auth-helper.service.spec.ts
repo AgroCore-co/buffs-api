@@ -3,7 +3,7 @@ import { NotFoundException } from '@nestjs/common';
 
 describe('AuthHelperService - fronteira de autorização', () => {
   const usuarios = { buscarPorAuthId: jest.fn(), buscarPorEmail: jest.fn() };
-  const vinculos = { listarPropriedadesPorUsuario: jest.fn() };
+  const vinculos = { listarPropriedadesAtivasPorUsuario: jest.fn() };
   const propriedades = { listarPorDono: jest.fn() };
   const cache = { get: jest.fn(), set: jest.fn(), del: jest.fn() };
   const helper = new AuthHelperService(usuarios as any, vinculos as any, propriedades as any, cache as any);
@@ -21,9 +21,15 @@ describe('AuthHelperService - fronteira de autorização', () => {
     expect(usuarios.buscarPorEmail).not.toHaveBeenCalled();
   });
 
+  it('exige o sub mesmo quando existe um perfil para o e-mail', async () => {
+    usuarios.buscarPorEmail.mockResolvedValue({ idUsuario: 'outra-conta' });
+    await expect(helper.getUserId({ email: 'outra@example.com' })).rejects.toThrow(NotFoundException);
+    expect(usuarios.buscarPorEmail).not.toHaveBeenCalled();
+  });
+
   it('reflete a revogação de vínculo sem confiar em cache antigo', async () => {
     propriedades.listarPorDono.mockResolvedValue([]);
-    vinculos.listarPropriedadesPorUsuario.mockResolvedValueOnce(['prop-a']).mockResolvedValueOnce([]);
+    vinculos.listarPropriedadesAtivasPorUsuario.mockResolvedValueOnce(['prop-a']).mockResolvedValueOnce([]);
     cache.get.mockResolvedValue(['prop-a']);
     await expect(helper.getUserPropriedades('usuario')).resolves.toEqual(['prop-a']);
     await expect(helper.getUserPropriedades('usuario')).rejects.toThrow(NotFoundException);

@@ -28,8 +28,8 @@ export class UsuarioController {
   })
   @ApiResponse({ status: 200, description: 'Perfil do usuário retornado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Perfil não encontrado para o usuário autenticado.' })
-  findMyProfile(@User() user: any) {
-    return this.usuarioService.findOneByEmail(user.email);
+  findMyProfile(@User('id_usuario') idUsuario: string) {
+    return this.usuarioService.findOwnProfile(idUsuario);
   }
 
   @Get()
