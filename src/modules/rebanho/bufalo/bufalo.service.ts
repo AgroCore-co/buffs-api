@@ -94,7 +94,7 @@ export class BufaloService implements ISoftDelete {
    * @throws {NotFoundException} Se o usuário não tiver acesso à propriedade
    * @private
    */
-  private async validateBufaloAccess(bufaloId: string, userId: string): Promise<void> {
+  private async validateBufaloAccess(bufaloId: string, userId: string) {
     const bufalo = await this.bufaloRepo.findById(bufaloId);
 
     if (!bufalo?.idPropriedade) {
@@ -102,6 +102,7 @@ export class BufaloService implements ISoftDelete {
     }
 
     await this.authHelper.validatePropriedadeAccess(userId, bufalo.idPropriedade);
+    return bufalo;
   }
 
   /**
@@ -148,8 +149,34 @@ export class BufaloService implements ISoftDelete {
    * @param bufalo Objeto búfalo com relacionamentos carregados
    * @returns Objeto búfalo enriquecido com campos derivados
    */
+  private limitarVinculosRetornados(bufalo: any, pais?: Map<string, any>) {
+    const mesmaPropriedade = (registro: any) =>
+      Boolean(bufalo.idPropriedade && registro?.idPropriedade === bufalo.idPropriedade);
+    const pai = pais ? pais.get(bufalo.idPai) : bufalo.bufalo_idPai;
+    const mae = pais ? pais.get(bufalo.idMae) : bufalo.bufalo_idMae;
+    const semen = bufalo.materialgenetico_idPaiSemen;
+    const ovulo = bufalo.materialgenetico_idMaeOvulo;
+    const materialValido = (material: any) =>
+      mesmaPropriedade(material) && (!material.idBufaloOrigem || mesmaPropriedade(material.bufalo));
+    const grupoValido = mesmaPropriedade(bufalo.grupo);
+    return {
+      ...bufalo,
+      idPai: mesmaPropriedade(pai) ? bufalo.idPai : null,
+      idMae: mesmaPropriedade(mae) ? bufalo.idMae : null,
+      idPaiSemen: materialValido(semen) ? bufalo.idPaiSemen : null,
+      idMaeOvulo: materialValido(ovulo) ? bufalo.idMaeOvulo : null,
+      idGrupo: grupoValido ? bufalo.idGrupo : null,
+      grupo: grupoValido ? { nomeGrupo: bufalo.grupo.nomeGrupo } : null,
+      bufalo_idPai: mesmaPropriedade(pai) ? pai : null,
+      bufalo_idMae: mesmaPropriedade(mae) ? mae : null,
+      materialgenetico_idPaiSemen: materialValido(semen) ? semen : null,
+      materialgenetico_idMaeOvulo: materialValido(ovulo) ? ovulo : null,
+    };
+  }
+
   private enrichBufaloWithDerivedFields(bufalo: any): any {
     if (!bufalo) return null;
+    bufalo = this.limitarVinculosRetornados(bufalo);
 
     // nomeRaca - direto do join
     const nomeRaca = bufalo.raca?.nome || null;
@@ -228,7 +255,8 @@ export class BufaloService implements ISoftDelete {
     const parentsMap = new Map<string, any>(parentsArray.map((p) => [p.idBufalo, p]));
 
     // 4. Enriquecer cada búfalo usando o mapa
-    return bufalos.map((bufalo) => {
+    return bufalos.map((registro) => {
+      const bufalo = this.limitarVinculosRetornados(registro, parentsMap);
       const nomeRaca = bufalo.raca?.nome || null;
 
       // Brinco do pai
@@ -277,14 +305,15 @@ export class BufaloService implements ISoftDelete {
   /**
    * Valida se o grupo existe e se o usuário tem acesso através das propriedades vinculadas.
    */
-  private async validateGrupoAccess(id_grupo: string, userId: string): Promise<void> {
+  private async validateGrupoAccess(id_grupo: string, userId: string) {
     const propriedadesUsuario = await this.authHelper.getUserPropriedades(userId);
 
     const grupo = await this.usuarioPropriedadeRepo.buscarGrupoPorId(id_grupo, propriedadesUsuario);
 
-    if (!grupo) {
+    if (!grupo?.idPropriedade) {
       throw new NotFoundException(`Grupo com ID ${id_grupo} não encontrado ou você não tem acesso a ele.`);
     }
+    return grupo.idPropriedade;
   }
 
   // ==================== HELPERS ====================
@@ -381,6 +410,20 @@ export class BufaloService implements ISoftDelete {
    * @throws {BadRequestException} Se genealogia for circular
    * @throws {InternalServerErrorException} Se houver erro na persistência
    */
+  private async validarVinculosRebanho(dto: Partial<CreateBufaloDto>, propriedade: string) {
+    if (dto.idGrupo && !await this.usuarioPropriedadeRepo.buscarGrupoPorId(dto.idGrupo, [propriedade])) {
+      throw new BadRequestException('O grupo deve pertencer à propriedade do búfalo.');
+    }
+    const pais = Array.from(new Set([dto.idPai, dto.idMae].filter((id): id is string => Boolean(id))));
+    if (pais.length && (await this.bufaloRepo.animaisNaPropriedade(pais, propriedade)).length !== pais.length) {
+      throw new BadRequestException('Os pais devem pertencer à propriedade do búfalo.');
+    }
+    const materiais = Array.from(new Set([dto.id_pai_semen, dto.id_mae_ovulo].filter((id): id is string => Boolean(id))));
+    if (materiais.length && (await this.bufaloRepo.materiaisNaPropriedade(materiais, propriedade)).length !== materiais.length) {
+      throw new BadRequestException('O material genético deve pertencer à propriedade do búfalo.');
+    }
+  }
+
   async create(createDto: CreateBufaloDto, user: any) {
     const userId = await this.authHelper.getUserId(user);
 
@@ -414,6 +457,7 @@ export class BufaloService implements ISoftDelete {
 
     // Valida genealogia (previne circularidade)
     await this.validarGenealogiaCircular(dadosCriacao.id, dadosCriacao.id_pai, dadosCriacao.id_mae);
+    await this.validarVinculosRebanho(createDto, dadosCriacao.id_propriedade);
 
     try {
       // 1. Processa maturidade automaticamente
@@ -429,6 +473,7 @@ export class BufaloService implements ISoftDelete {
           dadosCriacao.id_pai,
           dadosCriacao.id_mae,
           1,
+          dadosCriacao.id_propriedade,
         );
 
         if (arvoreGenealogica) {
@@ -561,9 +606,9 @@ export class BufaloService implements ISoftDelete {
     const { offset } = calculatePaginationParams(page, limit);
 
     const userId = await this.authHelper.getUserId(user);
-    await this.validateGrupoAccess(id_grupo, userId);
+    const idPropriedade = await this.validateGrupoAccess(id_grupo, userId);
 
-    const resultado = await this.filtrosService.filtrarBufalos({ idGrupo: id_grupo, status: true }, { offset, limit });
+    const resultado = await this.filtrosService.filtrarBufalos({ idGrupo: id_grupo, idPropriedade, status: true }, { offset, limit });
 
     await this.maturidadeService.atualizarMaturidadeSeNecessario(resultado.data);
 
@@ -623,15 +668,12 @@ export class BufaloService implements ISoftDelete {
   async update(id: string, updateDto: UpdateBufaloDto, user: any) {
     const userId = await this.authHelper.getUserId(user);
 
-    // Valida acesso
-    await this.validateBufaloAccess(id, userId);
+    const bufaloAtual = await this.validateBufaloAccess(id, userId);
+    if (updateDto.idPropriedade !== undefined && updateDto.idPropriedade !== bufaloAtual.idPropriedade) {
+      throw new BadRequestException('A propriedade do búfalo não pode ser alterada.');
+    }
 
     const houveAlteracaoGenealogia = updateDto.idPai !== undefined || updateDto.idMae !== undefined || updateDto.idRaca !== undefined;
-
-    // Busca dados atuais uma única vez (reusado por genealogia, maturidade e categoria)
-    const precisaDados =
-      houveAlteracaoGenealogia || updateDto.dtNascimento !== undefined || updateDto.sexo !== undefined || updateDto.idPropriedade !== undefined;
-    const bufaloAtual = precisaDados ? await this.bufaloRepo.findByIdIncludingDeleted(id) : null;
 
     // Valida genealogia se houver mudança de pai/mãe
     if (updateDto.idPai !== undefined || updateDto.idMae !== undefined) {
@@ -642,6 +684,8 @@ export class BufaloService implements ISoftDelete {
       );
     }
 
+    await this.validarVinculosRebanho(updateDto, bufaloAtual.idPropriedade);
+
     // Se mudou data de nascimento ou sexo, recalcula maturidade
     let dadosAtualizados = { ...updateDto };
 
@@ -651,7 +695,11 @@ export class BufaloService implements ISoftDelete {
         ...updateDto,
       };
 
-      dadosAtualizados = this.maturidadeService.processarDadosMaturidade(dadosCompletos);
+      const maturidade = this.maturidadeService.processarDadosMaturidade({
+        ...dadosCompletos,
+        dt_nascimento: dadosCompletos.dtNascimento,
+      });
+      dadosAtualizados = { ...dadosAtualizados, nivelMaturidade: maturidade.nivel_maturidade };
     }
 
     // Recalcula categoria quando genealogia/raça são alteradas para evitar categoria desatualizada.
@@ -667,6 +715,7 @@ export class BufaloService implements ISoftDelete {
           dadosCompletos.idPai,
           dadosCompletos.idMae,
           1,
+          bufaloAtual.idPropriedade,
         );
 
         if (arvoreGenealogica) {
@@ -764,20 +813,17 @@ export class BufaloService implements ISoftDelete {
   async updateGrupo(updateGrupoDto: UpdateGrupoBufaloDto, user: any) {
     const userId = await this.authHelper.getUserId(user);
 
-    // Valida acesso a todos os búfalos
-    for (const id_bufalo of updateGrupoDto.idsBufalos) {
-      await this.validateBufaloAccess(id_bufalo, userId);
-    }
-
-    // Atualiza em lote
-    const bufalosAtualizados = await this.bufaloRepo.updateMany(updateGrupoDto.idsBufalos, { idGrupo: updateGrupoDto.idNovoGrupo });
+    const ids = [...new Set(updateGrupoDto.idsBufalos)];
+    if (!ids.length) throw new BadRequestException('Informe pelo menos um búfalo.');
+    const propriedade = await this.validateGrupoAccess(updateGrupoDto.idNovoGrupo, userId);
+    const bufalosAtualizados = await this.bufaloRepo.alterarGrupoEmLote(ids, updateGrupoDto.idNovoGrupo, propriedade);
     await this.invalidateCache();
 
-    this.loggerService.log(`Grupo atualizado para ${updateGrupoDto.idsBufalos.length} búfalos`, { service: 'BufaloService', method: 'updateGrupo' });
+    this.loggerService.log(`Grupo atualizado para ${ids.length} búfalos`, { service: 'BufaloService', method: 'updateGrupo' });
     return {
-      message: `Grupo atualizado com sucesso para ${updateGrupoDto.idsBufalos.length} búfalos.`,
+      message: `Grupo atualizado com sucesso para ${ids.length} búfalos.`,
       updated: bufalosAtualizados,
-      total_processados: updateGrupoDto.idsBufalos.length,
+      total_processados: ids.length,
     };
   }
 
@@ -940,7 +986,7 @@ export class BufaloService implements ISoftDelete {
     const propriedade = bufalo.idPropriedade ? await this.usuarioPropriedadeRepo.buscarPropriedadePorId(bufalo.idPropriedade) : null;
 
     // Constrói árvore genealógica
-    const arvoreGenealogica = await this.genealogiaService.construirArvoreParaCategoria(id_bufalo, 4);
+    const arvoreGenealogica = await this.genealogiaService.construirArvoreParaCategoria(id_bufalo, 4, bufalo.idPropriedade);
 
     if (!arvoreGenealogica) {
       throw new BadRequestException('Não foi possível construir a árvore genealógica.');

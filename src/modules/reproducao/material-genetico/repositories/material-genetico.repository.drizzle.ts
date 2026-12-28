@@ -1,7 +1,7 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from '../../../../core/database/database.service';
-import { eq, and, desc, count, isNull, inArray } from 'drizzle-orm';
-import { materialgenetico } from '../../../../database/schema';
+import { eq, and, desc, count, isNull, inArray, exists, or } from 'drizzle-orm';
+import { bufalo, materialgenetico } from '../../../../database/schema';
 
 /**
  * Repository para queries de material genético usando Drizzle ORM.
@@ -14,6 +14,19 @@ import { materialgenetico } from '../../../../database/schema';
 @Injectable()
 export class MaterialGeneticoRepositoryDrizzle {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  async origemNaPropriedade(idBufalo: string, idPropriedade: string) {
+    const [origem] = await this.databaseService.db.select({ id: bufalo.idBufalo }).from(bufalo)
+      .where(and(eq(bufalo.idBufalo, idBufalo), eq(bufalo.idPropriedade, idPropriedade), isNull(bufalo.deletedAt)))
+      .limit(1);
+    return Boolean(origem);
+  }
+
+  private vinculoDeOrigemValido() {
+    return or(isNull(materialgenetico.idBufaloOrigem), exists(this.databaseService.db
+      .select({ id: bufalo.idBufalo }).from(bufalo)
+      .where(and(eq(bufalo.idBufalo, materialgenetico.idBufaloOrigem), eq(bufalo.idPropriedade, materialgenetico.idPropriedade)))));
+  }
 
   /**
    * Cria novo material genético
@@ -50,7 +63,6 @@ export class MaterialGeneticoRepositoryDrizzle {
     if (data.idBufaloOrigem !== undefined) mappedData.idBufaloOrigem = data.idBufaloOrigem;
     if (data.fornecedor !== undefined) mappedData.fornecedor = data.fornecedor;
     if (data.dataColeta !== undefined) mappedData.dataColeta = data.dataColeta;
-    if (data.idPropriedade !== undefined) mappedData.idPropriedade = data.idPropriedade;
 
     const [result] = await this.databaseService.db
       .update(materialgenetico)
@@ -64,7 +76,7 @@ export class MaterialGeneticoRepositoryDrizzle {
     const [result] = await this.databaseService.db
       .select()
       .from(materialgenetico)
-      .where(and(eq(materialgenetico.idMaterial, id), isNull(materialgenetico.deletedAt)))
+      .where(and(eq(materialgenetico.idMaterial, id), isNull(materialgenetico.deletedAt), this.vinculoDeOrigemValido()))
       .limit(1);
     return result || null;
   }
@@ -109,7 +121,7 @@ export class MaterialGeneticoRepositoryDrizzle {
 
     const [data, totalResult] = await Promise.all([
       db.query.materialgenetico.findMany({
-        where: and(inArray(materialgenetico.idPropriedade, idPropriedades), isNull(materialgenetico.deletedAt)),
+        where: and(inArray(materialgenetico.idPropriedade, idPropriedades), isNull(materialgenetico.deletedAt), this.vinculoDeOrigemValido()),
         orderBy: [desc(materialgenetico.createdAt)],
         limit,
         offset,
@@ -117,7 +129,7 @@ export class MaterialGeneticoRepositoryDrizzle {
       db
         .select({ count: count() })
         .from(materialgenetico)
-        .where(and(inArray(materialgenetico.idPropriedade, idPropriedades), isNull(materialgenetico.deletedAt))),
+        .where(and(inArray(materialgenetico.idPropriedade, idPropriedades), isNull(materialgenetico.deletedAt), this.vinculoDeOrigemValido())),
     ]);
 
     return {
@@ -134,7 +146,7 @@ export class MaterialGeneticoRepositoryDrizzle {
 
     const [data, totalResult] = await Promise.all([
       db.query.materialgenetico.findMany({
-        where: and(eq(materialgenetico.idPropriedade, idPropriedade), isNull(materialgenetico.deletedAt)),
+        where: and(eq(materialgenetico.idPropriedade, idPropriedade), isNull(materialgenetico.deletedAt), this.vinculoDeOrigemValido()),
         orderBy: [desc(materialgenetico.createdAt)],
         limit,
         offset,
@@ -142,7 +154,7 @@ export class MaterialGeneticoRepositoryDrizzle {
       db
         .select({ count: count() })
         .from(materialgenetico)
-        .where(and(eq(materialgenetico.idPropriedade, idPropriedade), isNull(materialgenetico.deletedAt))),
+        .where(and(eq(materialgenetico.idPropriedade, idPropriedade), isNull(materialgenetico.deletedAt), this.vinculoDeOrigemValido())),
     ]);
 
     return {
@@ -181,7 +193,7 @@ export class MaterialGeneticoRepositoryDrizzle {
     }
 
     return await this.databaseService.db.query.materialgenetico.findMany({
-      where: inArray(materialgenetico.idPropriedade, idPropriedades),
+      where: and(inArray(materialgenetico.idPropriedade, idPropriedades), this.vinculoDeOrigemValido()),
       orderBy: [desc(materialgenetico.createdAt)],
     });
   }

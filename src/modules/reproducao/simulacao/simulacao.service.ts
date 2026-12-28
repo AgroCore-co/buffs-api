@@ -101,8 +101,13 @@ export class SimulacaoService implements OnModuleInit {
   async preverPotencial(dto: SimularAcasalamentoDto, user: any) {
     const { idMacho, idFemea } = dto;
 
-    await this.genealogiaService.buildTree(idMacho, 1, user);
-    await this.genealogiaService.buildTree(idFemea, 1, user);
+    const [propriedadeMacho, propriedadeFemea] = await Promise.all([
+      this.genealogiaService.propriedadeAutorizada(idMacho, user),
+      this.genealogiaService.propriedadeAutorizada(idFemea, user),
+    ]);
+    if (propriedadeMacho !== propriedadeFemea) {
+      throw new BadRequestException('A simulação requer animais da mesma propriedade.');
+    }
 
     try {
       this.logger.debug(`Simulando acasalamento: Macho ${idMacho} x Fêmea ${idFemea}`, {
@@ -160,7 +165,7 @@ export class SimulacaoService implements OnModuleInit {
   async encontrarMachosCompativeis(dto: EncontrarMachosCompativeisDto, user: any) {
     const { idFemea, maxConsanguinidade } = dto;
 
-    await this.genealogiaService.buildTree(idFemea, 1, user);
+    const propriedade = await this.genealogiaService.propriedadeAutorizada(idFemea, user);
 
     try {
       this.logger.debug(`Buscando machos compatíveis - Fêmea: ${idFemea}, Max: ${maxConsanguinidade}%`, {
@@ -180,9 +185,9 @@ export class SimulacaoService implements OnModuleInit {
 
       // Enriquecer: buscar nomes no banco em uma única query
       const ids = (iaData.machosCompativeis ?? []).map((m: any) => m.idBufalo).filter(Boolean);
-      const nomesMap = await this.genealogiaRepo.findBufalosByIds(ids);
+      const nomesMap = await this.genealogiaRepo.findBufalosByIds(ids, propriedade, true);
 
-      const machosEnriquecidos = (iaData.machosCompativeis ?? []).map((m: any) => ({
+      const machosEnriquecidos = (iaData.machosCompativeis ?? []).filter((m: any) => nomesMap.has(m.idBufalo)).map((m: any) => ({
         idBufalo: m.idBufalo,
         nome: nomesMap.get(m.idBufalo) ?? 'Sem nome',
         consanguinidadeEstimada: m.consanguinidadeProle,
@@ -196,7 +201,7 @@ export class SimulacaoService implements OnModuleInit {
         idFemea,
       });
       return {
-        femeaId: iaData.femeaId,
+        femeaId: idFemea,
         machosCompativeis: machosEnriquecidos,
         totalEncontrados: machosEnriquecidos.length,
         limiteConsanguinidade: iaData.limiteConsanguinidade,

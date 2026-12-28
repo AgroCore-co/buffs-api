@@ -1,7 +1,7 @@
 import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from '../../../../core/database/database.service';
-import { eq, and, desc, count, isNull, sql, inArray } from 'drizzle-orm';
-import { ciclolactacao, dadosreproducao } from '../../../../database/schema';
+import { eq, and, desc, count, isNull, sql, inArray, exists, or, type AnyColumn } from 'drizzle-orm';
+import { bufalo, ciclolactacao, dadosreproducao, materialgenetico } from '../../../../database/schema';
 
 /**
  * Repository para queries de coberturas usando Drizzle ORM.
@@ -14,6 +14,18 @@ import { ciclolactacao, dadosreproducao } from '../../../../database/schema';
 @Injectable()
 export class CoberturaRepositoryDrizzle {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  private vinculosNaPropriedade() {
+    const db = this.databaseService.db;
+    const animal = (id: AnyColumn) => or(isNull(id), exists(db.select({ id: bufalo.idBufalo }).from(bufalo)
+      .where(and(eq(bufalo.idBufalo, id), eq(bufalo.idPropriedade, dadosreproducao.idPropriedade)))));
+    const material = (id: AnyColumn) => or(isNull(id), exists(db.select({ id: materialgenetico.idMaterial }).from(materialgenetico)
+      .leftJoin(bufalo, eq(bufalo.idBufalo, materialgenetico.idBufaloOrigem))
+      .where(and(eq(materialgenetico.idMaterial, id), eq(materialgenetico.idPropriedade, dadosreproducao.idPropriedade),
+        or(isNull(materialgenetico.idBufaloOrigem), eq(bufalo.idPropriedade, dadosreproducao.idPropriedade))))));
+    return and(animal(dadosreproducao.idBufala), animal(dadosreproducao.idBufalo),
+      material(dadosreproducao.idSemen), material(dadosreproducao.idOvulo));
+  }
 
   async registrarParto(idReproducao: string, tipoParto: string, ciclo: typeof ciclolactacao.$inferInsert | null) {
     return this.databaseService.db.transaction(async (tx) => {
@@ -40,7 +52,6 @@ export class CoberturaRepositoryDrizzle {
       // Mapeia snake_case (DTO) → camelCase (schema)
       const mappedData = {
         ...(data.id ? { idReproducao: data.id } : {}),
-        idOvulo: data.idDoadora,
         idSemen: data.idSemen,
         idBufala: data.idBufala,
         idBufalo: data.idBufalo,
@@ -140,7 +151,7 @@ export class CoberturaRepositoryDrizzle {
 
       const [data, totalResult] = await Promise.all([
         db.query.dadosreproducao.findMany({
-          where: and(eq(dadosreproducao.idPropriedade, idPropriedade), isNull(dadosreproducao.deletedAt)),
+          where: and(eq(dadosreproducao.idPropriedade, idPropriedade), isNull(dadosreproducao.deletedAt), this.vinculosNaPropriedade()),
           orderBy: [statusPriority, desc(dadosreproducao.dtEvento)],
           limit,
           offset,
@@ -166,7 +177,7 @@ export class CoberturaRepositoryDrizzle {
         db
           .select({ count: count() })
           .from(dadosreproducao)
-          .where(and(eq(dadosreproducao.idPropriedade, idPropriedade), isNull(dadosreproducao.deletedAt))),
+          .where(and(eq(dadosreproducao.idPropriedade, idPropriedade), isNull(dadosreproducao.deletedAt), this.vinculosNaPropriedade())),
       ]);
 
       return {
@@ -201,7 +212,7 @@ export class CoberturaRepositoryDrizzle {
 
       const [data, totalResult] = await Promise.all([
         db.query.dadosreproducao.findMany({
-          where: and(inArray(dadosreproducao.idPropriedade, idPropriedades), isNull(dadosreproducao.deletedAt)),
+          where: and(inArray(dadosreproducao.idPropriedade, idPropriedades), isNull(dadosreproducao.deletedAt), this.vinculosNaPropriedade()),
           orderBy: [statusPriority, desc(dadosreproducao.dtEvento)],
           limit,
           offset,
@@ -227,7 +238,7 @@ export class CoberturaRepositoryDrizzle {
         db
           .select({ count: count() })
           .from(dadosreproducao)
-          .where(and(inArray(dadosreproducao.idPropriedade, idPropriedades), isNull(dadosreproducao.deletedAt))),
+          .where(and(inArray(dadosreproducao.idPropriedade, idPropriedades), isNull(dadosreproducao.deletedAt), this.vinculosNaPropriedade())),
       ]);
 
       return {
@@ -245,7 +256,7 @@ export class CoberturaRepositoryDrizzle {
   async findById(idReproducao: string) {
     try {
       const result = await this.databaseService.db.query.dadosreproducao.findFirst({
-        where: eq(dadosreproducao.idReproducao, idReproducao),
+        where: and(eq(dadosreproducao.idReproducao, idReproducao), this.vinculosNaPropriedade()),
         with: {
           bufalo_idBufala: {
             columns: {
@@ -298,7 +309,6 @@ export class CoberturaRepositoryDrizzle {
       // Mapeia snake_case (DTO) → camelCase (schema), apenas campos fornecidos
       const mappedData: any = {};
 
-      if (data.idDoadora !== undefined) mappedData.idOvulo = data.idDoadora;
       if (data.idSemen !== undefined) mappedData.idSemen = data.idSemen;
       if (data.idBufala !== undefined) mappedData.idBufala = data.idBufala;
       if (data.idBufalo !== undefined) mappedData.idBufalo = data.idBufalo;
@@ -308,7 +318,6 @@ export class CoberturaRepositoryDrizzle {
       if (data.tipoParto !== undefined) mappedData.tipoParto = data.tipoParto;
       if (data.dtEvento !== undefined) mappedData.dtEvento = data.dtEvento;
       if (data.ocorrencia !== undefined) mappedData.ocorrencia = data.ocorrencia;
-      if (data.idPropriedade !== undefined) mappedData.idPropriedade = data.idPropriedade;
 
       mappedData.updatedAt = new Date().toISOString();
 
@@ -397,7 +406,7 @@ export class CoberturaRepositoryDrizzle {
       }
 
       const result = await this.databaseService.db.query.dadosreproducao.findMany({
-        where: inArray(dadosreproducao.idPropriedade, idPropriedades),
+        where: and(inArray(dadosreproducao.idPropriedade, idPropriedades), this.vinculosNaPropriedade()),
         orderBy: [desc(dadosreproducao.dtEvento)],
         with: {
           bufalo_idBufala: {

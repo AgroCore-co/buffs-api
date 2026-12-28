@@ -45,9 +45,9 @@ export class GenealogiaController {
   @ApiResponse({ status: 503, description: 'Serviço de IA temporariamente indisponível.' })
   async analisarConsanguinidade(@Param('id', ParseUUIDPipe) id: string, @User() user: any): Promise<AnaliseGenealogicaDto> {
     // Verifica acesso antes de chamar a IA
-    await this.genealogiaService.buildTree(id, 1, user);
+    const propriedade = await this.genealogiaService.propriedadeAutorizada(id, user);
 
-    return this.genealogiaIAService.analisarGenealogiaCompleta(id, user.sub);
+    return this.genealogiaIAService.analisarGenealogiaCompleta(id, user.sub, propriedade);
   }
 
   @Get('machos-compativeis/:femeaId')
@@ -74,8 +74,8 @@ export class GenealogiaController {
     @Query('maxConsanguinidade', new ParseFloatPipe({ optional: true })) maxConsanguinidade?: number,
   ): Promise<MachosCompativeisDto> {
     // Verifica acesso antes de chamar a IA
-    await this.genealogiaService.buildTree(femeaId, 1, user);
+    const propriedade = await this.genealogiaService.propriedadeAutorizada(femeaId, user);
 
-    return this.genealogiaIAService.encontrarMachosCompativeis(femeaId, maxConsanguinidade || 6.25, user.sub);
+    return this.genealogiaIAService.encontrarMachosCompativeis(femeaId, maxConsanguinidade ?? 6.25, user.sub, propriedade);
   }
 }

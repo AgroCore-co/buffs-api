@@ -1,7 +1,7 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { BadRequestException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { eq, and, or, inArray, ilike, sql, desc, asc, count, isNull } from 'drizzle-orm';
-import { bufalo, raca, grupo, propriedade } from 'src/database/schema';
+import { bufalo, raca, grupo, propriedade, materialgenetico } from 'src/database/schema';
 
 /**
  * Repository para queries de búfalos usando Drizzle ORM.
@@ -47,6 +47,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -57,12 +58,14 @@ export class BufaloRepositoryDrizzle {
           },
           bufalo_idPai: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
           },
           bufalo_idMae: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
@@ -71,11 +74,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -84,11 +89,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -119,6 +126,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -129,12 +137,14 @@ export class BufaloRepositoryDrizzle {
           },
           bufalo_idPai: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
           },
           bufalo_idMae: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
@@ -143,11 +153,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -156,11 +168,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -281,6 +295,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -290,12 +305,14 @@ export class BufaloRepositoryDrizzle {
           },
           bufalo_idPai: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
           },
           bufalo_idMae: {
             columns: {
+              idPropriedade: true,
               brinco: true,
               nome: true,
             },
@@ -304,11 +321,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -317,11 +336,13 @@ export class BufaloRepositoryDrizzle {
             columns: {
               identificador: true,
               idBufaloOrigem: true,
+              idPropriedade: true,
             },
             with: {
               bufalo: {
                 columns: {
                   brinco: true,
+                  idPropriedade: true,
                 },
               },
             },
@@ -358,6 +379,7 @@ export class BufaloRepositoryDrizzle {
           idBufalo: true,
           brinco: true,
           nome: true,
+          idPropriedade: true,
         },
       });
 
@@ -538,21 +560,20 @@ export class BufaloRepositoryDrizzle {
       if (data.brinco !== undefined) mappedData.brinco = data.brinco;
       if (data.microchip !== undefined) mappedData.microchip = data.microchip;
       if (data.dt_nascimento !== undefined) mappedData.dtNascimento = data.dt_nascimento;
-      if (data.nivel_maturidade !== undefined) mappedData.nivelMaturidade = data.nivel_maturidade;
+      if (data.nivelMaturidade !== undefined) mappedData.nivelMaturidade = data.nivelMaturidade;
       if (data.sexo !== undefined) mappedData.sexo = data.sexo;
       if (data.data_baixa !== undefined) mappedData.dataBaixa = data.data_baixa;
       if (data.status !== undefined) mappedData.status = data.status;
       if (data.motivo_inativo !== undefined) mappedData.motivoInativo = data.motivo_inativo;
       if (data.id_raca !== undefined) mappedData.idRaca = data.id_raca;
-      if (data.id_propriedade !== undefined) mappedData.idPropriedade = data.id_propriedade;
-      if (data.id_grupo !== undefined) mappedData.idGrupo = data.id_grupo;
+      if (data.idGrupo !== undefined) mappedData.idGrupo = data.idGrupo;
       if (data.origem !== undefined) mappedData.origem = data.origem;
       if (data.brinco_original !== undefined) mappedData.brincoOriginal = data.brinco_original;
       if (data.registro_prov !== undefined) mappedData.registroProv = data.registro_prov;
       if (data.registro_def !== undefined) mappedData.registroDef = data.registro_def;
       if (data.categoria !== undefined) mappedData.categoria = data.categoria;
-      if (data.id_pai !== undefined) mappedData.idPai = data.id_pai;
-      if (data.id_mae !== undefined) mappedData.idMae = data.id_mae;
+      if (data.idPai !== undefined) mappedData.idPai = data.idPai;
+      if (data.idMae !== undefined) mappedData.idMae = data.idMae;
       if (data.id_pai_semen !== undefined) mappedData.idPaiSemen = data.id_pai_semen;
       if (data.id_mae_ovulo !== undefined) mappedData.idMaeOvulo = data.id_mae_ovulo;
 
@@ -587,6 +608,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -601,6 +623,35 @@ export class BufaloRepositoryDrizzle {
     } catch (error) {
       return { data: null, error };
     }
+  }
+
+  async animaisNaPropriedade(ids: string[], idPropriedade: string) {
+    return this.databaseService.db.select({ id: bufalo.idBufalo }).from(bufalo)
+      .where(and(inArray(bufalo.idBufalo, ids), eq(bufalo.idPropriedade, idPropriedade), isNull(bufalo.deletedAt)));
+  }
+
+  async materiaisNaPropriedade(ids: string[], idPropriedade: string) {
+    return this.databaseService.db.select({ id: materialgenetico.idMaterial }).from(materialgenetico)
+      .leftJoin(bufalo, eq(materialgenetico.idBufaloOrigem, bufalo.idBufalo))
+      .where(and(inArray(materialgenetico.idMaterial, ids), eq(materialgenetico.idPropriedade, idPropriedade),
+        isNull(materialgenetico.deletedAt), or(isNull(materialgenetico.idBufaloOrigem), eq(bufalo.idPropriedade, idPropriedade))));
+  }
+
+  async alterarGrupoEmLote(ids: string[], idGrupo: string, idPropriedade: string) {
+    return this.databaseService.db.transaction(async (tx) => {
+      const [destino] = await tx.select({ id: grupo.idGrupo }).from(grupo)
+        .where(and(eq(grupo.idGrupo, idGrupo), eq(grupo.idPropriedade, idPropriedade), isNull(grupo.deletedAt)))
+        .for('share');
+      if (!destino) throw new BadRequestException('Grupo indisponível para esta propriedade.');
+
+      const registros = await tx.update(bufalo).set({ idGrupo, updatedAt: new Date().toISOString() })
+        .where(and(inArray(bufalo.idBufalo, ids), eq(bufalo.idPropriedade, idPropriedade), isNull(bufalo.deletedAt)))
+        .returning();
+      if (registros.length !== ids.length) {
+        throw new BadRequestException('Todos os búfalos devem pertencer à propriedade do grupo.');
+      }
+      return registros;
+    });
   }
 
   /**
@@ -678,6 +729,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -711,6 +763,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {
@@ -774,6 +827,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
         },
@@ -807,6 +861,7 @@ export class BufaloRepositoryDrizzle {
           grupo: {
             columns: {
               nomeGrupo: true,
+              idPropriedade: true,
             },
           },
           propriedade: {

@@ -69,147 +69,68 @@ export class CoberturaService implements ISoftDelete {
     }
   }
 
+  private async validarVinculos(
+    dto: { tipoInseminacao?: string | null; idBufalo?: string | null; idSemen?: string | null },
+    propriedade: string,
+  ): Promise<string | null> {
+    const { tipoInseminacao, idBufalo, idSemen } = dto;
+    if (tipoInseminacao === 'Monta Natural' && (!idBufalo || idSemen)) {
+      throw new BadRequestException('Monta Natural requer reprodutor e não aceita sêmen.');
+    }
+    if ((tipoInseminacao === 'IA' || tipoInseminacao === 'IATF') && (!idSemen || idBufalo)) {
+      throw new BadRequestException('IA e IATF requerem sêmen e não aceitam reprodutor direto.');
+    }
+    if (tipoInseminacao === 'TE' && !idSemen) throw new BadRequestException('TE requer um embrião.');
+    if (idBufalo) {
+      const macho = await this.databaseService.db.query.bufalo.findFirst({
+        where: (b, { and, eq, isNull }) => and(eq(b.idBufalo, idBufalo), eq(b.idPropriedade, propriedade), isNull(b.deletedAt)),
+        columns: { sexo: true, idPropriedade: true },
+      });
+      if (macho?.sexo !== 'M' || macho.idPropriedade !== propriedade) {
+        throw new BadRequestException('Reprodutor indisponível para a propriedade da cobertura.');
+      }
+    }
+    if (!idSemen) return null;
+
+    const material = await this.databaseService.db.query.materialgenetico.findFirst({
+      where: (m, { and, eq, isNull }) => and(eq(m.idMaterial, idSemen), eq(m.idPropriedade, propriedade), isNull(m.deletedAt)),
+      columns: { tipo: true, idBufaloOrigem: true, idPropriedade: true, deletedAt: true },
+    });
+    const tipoEsperado = tipoInseminacao === 'TE' ? 'Embrião' : 'Sêmen';
+    if (material?.tipo !== tipoEsperado || material.idPropriedade !== propriedade || material.deletedAt) {
+      throw new BadRequestException('Material genético incompatível ou indisponível para a propriedade da cobertura.');
+    }
+    if (tipoInseminacao === 'TE') {
+      await this.validarReceptora(material.idBufaloOrigem, propriedade);
+      return material.idBufaloOrigem;
+    }
+    if (material.idBufaloOrigem) {
+      const origem = await this.databaseService.db.query.bufalo.findFirst({
+        where: (b, { and, eq }) => and(eq(b.idBufalo, material.idBufaloOrigem!), eq(b.idPropriedade, propriedade)),
+        columns: { idPropriedade: true },
+      });
+      if (origem?.idPropriedade !== propriedade) throw new BadRequestException('Origem do sêmen indisponível para a propriedade da cobertura.');
+    }
+    return null;
+  }
+
   async create(dto: CreateCoberturaDto, user: any) {
     await this.validarOwnership(user, dto.idPropriedade);
     await this.validarReceptora(dto.idBufala, dto.idPropriedade);
-    let idDoadoraDerivada: string | undefined;
-
-    // ============================================================
-    // 1. VALIDAR CONSISTÊNCIA DOS CAMPOS POR TIPO DE INSEMINAÇÃO
-    // ============================================================
-    if (dto.tipoInseminacao === 'Monta Natural') {
-      if (!dto.idBufalo) {
-        throw new BadRequestException('Monta Natural requer idBufalo (macho reprodutor)');
-      }
-      if (dto.idSemen) {
-        throw new BadRequestException('Monta Natural não deve ter idSemen');
-      }
-    }
-
-    if (dto.tipoInseminacao === 'IA' || dto.tipoInseminacao === 'IATF') {
-      if (!dto.idSemen) {
-        const tipoNome = dto.tipoInseminacao === 'IA' ? 'IA (Inseminação Artificial)' : 'IATF (Inseminação Artificial em Tempo Fixo)';
-        throw new BadRequestException(`${tipoNome} requer idSemen (material genético)`);
-      }
-      if (dto.idBufalo) {
-        throw new BadRequestException('IA e IATF não devem ter idBufalo (touro já implícito no material genético)');
-      }
-    }
-
-    if (dto.tipoInseminacao === 'TE') {
-      if (!dto.idSemen) {
-        throw new BadRequestException('TE (Transferência de Embrião) requer idSemen (embrião)');
-      }
-    }
-
-    // ============================================================
-    // 2. VALIDAR FÊMEA RECEPTORA
-    // ============================================================
-    if (dto.idBufala && dto.dtEvento) {
-      await this.validator.validarAnimalAtivo(dto.idBufala);
-      await this.validator.validarGestacaoDuplicada(dto.idBufala, dto.dtEvento);
-      await this.validator.validarIdadeMinimaReproducao(dto.idBufala, 'F');
-      await this.validator.validarIdadeMaximaReproducao(dto.idBufala, 'F');
-      await this.validator.validarIntervaloEntrePartos(dto.idBufala, dto.dtEvento);
-    }
-
-    // ============================================================
-    // 3. VALIDAR MACHO REPRODUTOR (se Monta Natural)
-    // ============================================================
+    const doadora = await this.validarVinculos(dto, dto.idPropriedade);
     if (dto.idBufalo) {
       await this.validator.validarAnimalAtivo(dto.idBufalo);
       await this.validator.validarIdadeMinimaReproducao(dto.idBufalo, 'M');
       await this.validator.validarIdadeMaximaReproducao(dto.idBufalo, 'M');
       await this.validator.validarIntervaloUsoMacho(dto.idBufalo, dto.dtEvento);
-
-      // Verificar que é realmente macho
-      const macho = await this.databaseService.db.query.bufalo.findFirst({
-        where: (bufalo, { eq }) => eq(bufalo.idBufalo, dto.idBufalo),
-        columns: {
-          sexo: true,
-          nome: true,
-        },
-      });
-
-      if (!macho) {
-        throw new BadRequestException(`Reprodutor não encontrado: ${dto.idBufalo}`);
-      }
-
-      if (macho.sexo !== 'M') {
-        throw new BadRequestException(`Animal "${macho.nome}" não é macho. Para Monta Natural, idBufalo deve ser um búfalo macho.`);
-      }
+    }
+    if (doadora) {
+      await this.validator.validarAnimalAtivo(doadora);
+      await this.validator.validarIdadeMinimaReproducao(doadora, 'F');
+      await this.validator.validarIdadeMaximaReproducao(doadora, 'F');
     }
 
-    // ============================================================
-    // 5. VALIDAR MATERIAL GENÉTICO (se IA, IATF ou TE)
-    // ============================================================
-    if (dto.idSemen) {
-      const semen = await this.databaseService.db.query.materialgenetico.findFirst({
-        where: (materialgenetico, { eq }) => eq(materialgenetico.idMaterial, dto.idSemen),
-        columns: {
-          idMaterial: true,
-          tipo: true,
-          deletedAt: true,
-          idBufaloOrigem: true,
-        },
-      });
-
-      if (!semen) {
-        throw new BadRequestException(`Material genético não encontrado: ${dto.idSemen}`);
-      }
-
-      if (semen.deletedAt) {
-        throw new BadRequestException(`Material genético está inativo e não pode ser utilizado`);
-      }
-
-      // Validar tipo de material conforme técnica (IA e IATF usam Sêmen)
-      if ((dto.tipoInseminacao === 'IA' || dto.tipoInseminacao === 'IATF') && semen.tipo !== 'Sêmen') {
-        throw new BadRequestException('IA e IATF requerem material genético do tipo "Sêmen"');
-      }
-
-      // TE usa Embrião
-      if (dto.tipoInseminacao === 'TE' && semen.tipo !== 'Embrião') {
-        throw new BadRequestException('TE (Transferência de Embrião) requer material genético do tipo "Embrião"');
-      }
-
-      if (dto.tipoInseminacao === 'TE') {
-        const doadoraId = semen.idBufaloOrigem;
-        if (!doadoraId) {
-          throw new BadRequestException('TE (Transferência de Embrião) requer doadora vinculada ao material genético');
-        }
-
-        idDoadoraDerivada = doadoraId;
-
-        await this.validator.validarAnimalAtivo(doadoraId);
-        await this.validator.validarIdadeMinimaReproducao(doadoraId, 'F');
-        await this.validator.validarIdadeMaximaReproducao(doadoraId, 'F');
-
-        const doadora = await this.databaseService.db.query.bufalo.findFirst({
-          where: (bufalo, { eq }) => eq(bufalo.idBufalo, doadoraId),
-          columns: {
-            sexo: true,
-            nome: true,
-          },
-        });
-
-        if (!doadora) {
-          throw new BadRequestException(`Doadora não encontrada: ${doadoraId}`);
-        }
-
-        if (doadora.sexo !== 'F') {
-          throw new BadRequestException(`Animal "${doadora.nome}" não é fêmea. Para TE, a doadora deve ser uma búfala fêmea.`);
-        }
-      }
-    }
-
-    // ============================================================
-    // 6. INSERIR NO BANCO
-    // ============================================================
-    const dtoComStatus: any = {
-      ...dto,
-      status: dto.status || 'Em andamento',
-      ...(idDoadoraDerivada ? { idDoadora: idDoadoraDerivada } : {}),
-    };
+    const dtoComStatus = { ...dto, status: dto.status || 'Em andamento' };
 
     const data = await this.coberturaRepo.create(dtoComStatus);
 
@@ -268,12 +189,20 @@ export class CoberturaService implements ISoftDelete {
   async update(id_repro: string, dto: UpdateCoberturaDto, user?: any) {
     const cobertura = await this.findOne(id_repro, user);
 
-    if (dto.idPropriedade && dto.idPropriedade !== cobertura.idPropriedade) {
-      await this.validarOwnership(user, dto.idPropriedade);
+    if (dto.idPropriedade !== undefined && dto.idPropriedade !== cobertura.idPropriedade) {
+      throw new BadRequestException('A propriedade da cobertura não pode ser alterada.');
     }
-
-    if (dto.idBufala !== undefined || dto.idPropriedade !== undefined) {
-      await this.validarReceptora(dto.idBufala ?? cobertura.idBufala, dto.idPropriedade ?? cobertura.idPropriedade);
+    let dados = dto;
+    if ([dto.idBufala, dto.idBufalo, dto.idSemen, dto.tipoInseminacao].some(valor => valor !== undefined)) {
+      const idBufala = dto.idBufala === undefined ? cobertura.idBufala : dto.idBufala;
+      await this.validarReceptora(idBufala, cobertura.idPropriedade);
+      const vinculos = {
+        idBufalo: dto.idBufalo === undefined ? cobertura.idBufalo : dto.idBufalo,
+        idSemen: dto.idSemen === undefined ? cobertura.idSemen : dto.idSemen,
+        tipoInseminacao: dto.tipoInseminacao === undefined ? cobertura.tipoInseminacao : dto.tipoInseminacao,
+      };
+      await this.validarVinculos(vinculos, cobertura.idPropriedade);
+      dados = { ...dto, idBufala, ...vinculos };
     }
 
     // Validar se pode atualizar tipo_parto
@@ -298,7 +227,7 @@ export class CoberturaService implements ISoftDelete {
       });
     }
 
-    const data = await this.coberturaRepo.update(id_repro, dto);
+    const data = await this.coberturaRepo.update(id_repro, dados);
 
     if (!data) {
       throw new InternalServerErrorException('Falha ao atualizar dado de reprodução');
@@ -325,7 +254,7 @@ export class CoberturaService implements ISoftDelete {
   }
 
   async restore(id: string, user?: any) {
-    const cobertura = await this.coberturaRepo.findByIdSimple(id);
+    const cobertura = await this.coberturaRepo.findById(id);
 
     if (!cobertura) {
       throw new NotFoundException(`Registro de reprodução com ID ${id} não encontrado`);

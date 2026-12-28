@@ -47,7 +47,7 @@ export class GenealogiaIAService implements OnModuleInit {
    * @param userId ID do usuário (para autenticação na IA)
    * @returns Análise genealógica completa
    */
-  async analisarGenealogiaCompleta(idBufalo: string, userId: string): Promise<AnaliseGenealogicaDto> {
+  async analisarGenealogiaCompleta(idBufalo: string, userId: string, propriedade: string): Promise<AnaliseGenealogicaDto> {
     const url = `${this.iaApiUrl}/analise-genealogica`;
 
     this.logger.log(`Solicitando análise genealógica para búfalo ${idBufalo}`, {
@@ -78,7 +78,38 @@ export class GenealogiaIAService implements OnModuleInit {
         risco: response.data.riscoGenetico,
       });
 
-      return response.data;
+      const dados = response.data;
+      const ids = [
+        ...Object.values(dados.ancestrais ?? {}).flat(),
+        ...Object.values(dados.descendentes ?? {}).flat(),
+        dados.pais?.paiId, dados.pais?.maeId,
+      ].filter((id): id is string => Boolean(id));
+      const noEscopo = await this.genealogiaRepo.findBufalosByIds(ids, propriedade);
+      const filtrarGeracoes = (geracoes: Record<string, string[]> = {}) => Object.fromEntries(
+        Object.entries(geracoes).map(([geracao, animais]) => [geracao, animais.filter(id => noEscopo.has(id))])
+          .filter(([, animais]) => animais.length),
+      );
+      const ancestrais = filtrarGeracoes(dados.ancestrais);
+      const descendentes = filtrarGeracoes(dados.descendentes);
+      const paiId = dados.pais?.paiId;
+      const maeId = dados.pais?.maeId;
+      return {
+        idBufalo,
+        sexo: dados.sexo,
+        consanguinidade: dados.consanguinidade,
+        riscoGenetico: dados.riscoGenetico,
+        descricaoRisco: dados.descricaoRisco,
+        eFundador: dados.eFundador,
+        pais: { paiId: paiId && noEscopo.has(paiId) ? paiId : null, maeId: maeId && noEscopo.has(maeId) ? maeId : null },
+        ancestrais,
+        descendentes,
+        resumo: {
+          totalAncestrais: new Set(Object.values(ancestrais).flat()).size,
+          totalDescendentes: new Set(Object.values(descendentes).flat()).size,
+          geracoesAncestrais: Object.keys(ancestrais).length,
+          geracoesDescendentes: Object.keys(descendentes).length,
+        },
+      };
     } catch (error) {
       return this.handleIAError(error, 'análise genealógica');
     }
@@ -93,7 +124,7 @@ export class GenealogiaIAService implements OnModuleInit {
    * @param userId ID do usuário (para autenticação na IA)
    * @returns Lista de machos compatíveis
    */
-  async encontrarMachosCompativeis(femeaId: string, maxConsanguinidade = 6.25, userId: string): Promise<MachosCompativeisDto> {
+  async encontrarMachosCompativeis(femeaId: string, maxConsanguinidade: number, userId: string, propriedade: string): Promise<MachosCompativeisDto> {
     const url = `${this.iaApiUrl}/machos-compativeis/${femeaId}`;
 
     this.logger.log(`Buscando machos compatíveis para fêmea ${femeaId} (max consanguinidade: ${maxConsanguinidade}%)`, {
@@ -117,9 +148,9 @@ export class GenealogiaIAService implements OnModuleInit {
 
       // Enriquecer: buscar nomes no banco em uma única query
       const ids = (iaData.machosCompativeis ?? []).map((m: any) => m.idBufalo).filter(Boolean);
-      const nomesMap = await this.genealogiaRepo.findBufalosByIds(ids);
+      const nomesMap = await this.genealogiaRepo.findBufalosByIds(ids, propriedade, true);
 
-      const machosEnriquecidos: MachoCompativelDto[] = (iaData.machosCompativeis ?? []).map((m: any) => ({
+      const machosEnriquecidos: MachoCompativelDto[] = (iaData.machosCompativeis ?? []).filter(m => nomesMap.has(m.idBufalo)).map((m: any) => ({
         idBufalo: m.idBufalo,
         nome: nomesMap.get(m.idBufalo) ?? 'Sem nome',
         consanguinidadeEstimada: m.consanguinidadeProle,
@@ -134,7 +165,7 @@ export class GenealogiaIAService implements OnModuleInit {
       });
 
       return {
-        femeaId: iaData.femeaId,
+        femeaId,
         machosCompativeis: machosEnriquecidos,
         totalEncontrados: machosEnriquecidos.length,
         limiteConsanguinidade: iaData.limiteConsanguinidade,

@@ -68,6 +68,12 @@ export class MaterialGeneticoService implements ISoftDelete {
     }
   }
 
+  private async validarPropriedadeDaOrigem(idOrigem: string | null | undefined, propriedade: string | null) {
+    if (idOrigem && (!propriedade || !await this.materialRepo.origemNaPropriedade(idOrigem, propriedade))) {
+      throw new BadRequestException('O búfalo de origem deve pertencer à propriedade do material genético.');
+    }
+  }
+
   async create(createMaterialGeneticoDto: CreateMaterialGeneticoDto, user: any) {
     const module = 'MaterialGeneticoService';
     const method = 'create';
@@ -76,6 +82,7 @@ export class MaterialGeneticoService implements ISoftDelete {
     try {
       await this.validarOwnership(user, createMaterialGeneticoDto.idPropriedade);
       this.validarCruzadaOrigem(createMaterialGeneticoDto, method);
+      await this.validarPropriedadeDaOrigem(createMaterialGeneticoDto.idBufaloOrigem, createMaterialGeneticoDto.idPropriedade);
 
       const dadosLimpos = {
         idPropriedade: createMaterialGeneticoDto.idPropriedade,
@@ -171,21 +178,22 @@ export class MaterialGeneticoService implements ISoftDelete {
     const materialAtual = await this.findOne(id_material, user);
 
     try {
-      if (dto.idPropriedade && dto.idPropriedade !== materialAtual.idPropriedade) {
-        await this.validarOwnership(user, dto.idPropriedade);
+      if (dto.idPropriedade !== undefined && dto.idPropriedade !== materialAtual.idPropriedade) {
+        throw new BadRequestException('A propriedade do material genético não pode ser alterada.');
       }
+      const idOrigem = dto.idBufaloOrigem !== undefined ? dto.idBufaloOrigem : materialAtual.idBufaloOrigem;
+      await this.validarPropriedadeDaOrigem(idOrigem, materialAtual.idPropriedade);
 
       this.validarCruzadaOrigem(
         {
           origem: dto.origem ?? materialAtual.origem,
-          idBufaloOrigem: dto.idBufaloOrigem !== undefined ? dto.idBufaloOrigem : materialAtual.idBufaloOrigem,
+          idBufaloOrigem: idOrigem,
           fornecedor: dto.fornecedor !== undefined ? dto.fornecedor : materialAtual.fornecedor,
         },
         method,
       );
 
       const cleanedDto = {
-        ...(dto.idPropriedade && { idPropriedade: dto.idPropriedade }),
         ...(dto.tipo && { tipo: dto.tipo }),
         ...(dto.origem && { origem: dto.origem }),
         ...(dto.idBufaloOrigem !== undefined && { idBufaloOrigem: dto.idBufaloOrigem }),
@@ -255,6 +263,7 @@ export class MaterialGeneticoService implements ISoftDelete {
       throw new BadRequestException('Este material genético não está removido');
     }
 
+    await this.validarPropriedadeDaOrigem(material.idBufaloOrigem, material.idPropriedade);
     const data = await this.materialRepo.restore(id);
 
     this.logger.log('Material genético restaurado com sucesso', { module, method, id_material: id });

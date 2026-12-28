@@ -106,7 +106,7 @@ export class UsuarioPropriedadeRepositoryDrizzle {
   async buscarGrupoPorId(idGrupo: string, propriedadesUsuario: string[]) {
     try {
       const grupos = await this.databaseService.db.query.grupo.findMany({
-        where: eq(grupo.idGrupo, idGrupo),
+        where: (grupo, { and, eq, isNull }) => and(eq(grupo.idGrupo, idGrupo), isNull(grupo.deletedAt)),
         columns: {
           idGrupo: true,
           idPropriedade: true,

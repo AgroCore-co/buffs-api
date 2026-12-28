@@ -16,6 +16,7 @@ describe('MaterialGeneticoService', () => {
   beforeEach(() => {
     materialRepo = {
       create: jest.fn(),
+      origemNaPropriedade: jest.fn(),
       findAllByPropriedadesPaginated: jest.fn(),
       findByPropriedade: jest.fn(),
       findById: jest.fn(),
@@ -46,6 +47,7 @@ describe('MaterialGeneticoService', () => {
 
     service = new MaterialGeneticoService(materialRepo, logger, authHelper);
 
+    materialRepo.origemNaPropriedade.mockResolvedValue(true);
     authHelper.getUserId.mockResolvedValue('usr-1');
     authHelper.validatePropriedadeAccess.mockResolvedValue();
     authHelper.getUserPropriedades.mockResolvedValue(['prop-1']);
@@ -141,6 +143,17 @@ describe('MaterialGeneticoService', () => {
       ),
     ).rejects.toThrow(BadRequestException);
 
+    expect(materialRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('rejeita origem externa e troca de propriedade sem gravar', async () => {
+    const material = { idPropriedade: 'prop-1', idBufaloOrigem: 'animal', origem: 'Coleta Própria', tipo: 'Sêmen', dataColeta: '2026-01-01' };
+    materialRepo.origemNaPropriedade.mockResolvedValue(false);
+    materialRepo.findById.mockResolvedValue(material as any);
+    await expect(service.create(material, user)).rejects.toThrow(BadRequestException);
+    await expect(service.update('material', { idBufaloOrigem: 'externo' }, user)).rejects.toThrow(BadRequestException);
+    await expect(service.update('material', { idPropriedade: 'prop-2' }, user)).rejects.toThrow(BadRequestException);
+    expect(materialRepo.create).not.toHaveBeenCalled();
     expect(materialRepo.update).not.toHaveBeenCalled();
   });
 });

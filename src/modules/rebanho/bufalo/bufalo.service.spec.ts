@@ -34,6 +34,9 @@ describe('BufaloService', () => {
             findByIdIncludingDeleted: jest.fn(),
             findChildrenIds: jest.fn(),
             findActiveByIds: jest.fn(),
+            animaisNaPropriedade: jest.fn(),
+            materiaisNaPropriedade: jest.fn(),
+            alterarGrupoEmLote: jest.fn(),
             findWithFilters: jest.fn(),
             countWithFilters: jest.fn(),
             create: jest.fn(),
@@ -47,6 +50,7 @@ describe('BufaloService', () => {
             buscarPropriedadesComoDono: jest.fn(),
             buscarPropriedadesComoFuncionario: jest.fn(),
             buscarPropriedadePorId: jest.fn(),
+            buscarGrupoPorId: jest.fn(),
           },
         },
         {
@@ -248,6 +252,7 @@ describe('BufaloService', () => {
       };
 
       bufaloRepo.findChildrenIds.mockResolvedValue([]); // Sem descendentes
+      bufaloRepo.animaisNaPropriedade.mockResolvedValue([{ id: 'pai-123' }, { id: 'mae-456' }]);
       bufaloRepo.create.mockResolvedValue({
         idBufalo: 'new-bufalo',
         ...createDto,
@@ -269,10 +274,10 @@ describe('BufaloService', () => {
       ];
 
       const mockParents = [
-        { idBufalo: 'pai-1', brinco: 'P001', nome: 'Pai 1' },
-        { idBufalo: 'pai-2', brinco: 'P002', nome: 'Pai 2' },
-        { idBufalo: 'mae-1', brinco: 'M001', nome: 'Mae 1' },
-        { idBufalo: 'mae-2', brinco: 'M002', nome: 'Mae 2' },
+        { idBufalo: 'pai-1', idPropriedade: mockPropriedadeId, brinco: 'P001', nome: 'Pai 1' },
+        { idBufalo: 'pai-2', idPropriedade: mockPropriedadeId, brinco: 'P002', nome: 'Pai 2' },
+        { idBufalo: 'mae-1', idPropriedade: mockPropriedadeId, brinco: 'M001', nome: 'Mae 1' },
+        { idBufalo: 'mae-2', idPropriedade: mockPropriedadeId, brinco: 'M002', nome: 'Mae 2' },
       ];
 
       authHelper.getUserId.mockResolvedValue(mockUserId);
@@ -385,5 +390,36 @@ describe('BufaloService', () => {
       expect(result).toBeDefined();
       expect(result.idBufalo).toBe('bufalo-123');
     });
+  });
+
+  it('bloqueia mudança de propriedade pelo cadastro do búfalo', async () => {
+    bufaloRepo.findById.mockResolvedValue({ idBufalo: 'bufalo-123', idPropriedade: mockPropriedadeId } as any);
+
+    await expect(service.update('bufalo-123', { idPropriedade: 'outra-propriedade' }, mockUser)).rejects.toThrow(BadRequestException);
+    expect(bufaloRepo.update).not.toHaveBeenCalled();
+  });
+
+  it.each([{ idGrupo: 'grupo-alheio' }, { idPai: 'pai-alheio' }, { id_mae_ovulo: 'material-alheio' }])(
+    'rejeita referência externa no cadastro e na edição de búfalo', async (vinculo) => {
+      bufaloRepo.findById.mockResolvedValue({ idBufalo: 'animal', idPropriedade: mockPropriedadeId } as any);
+      bufaloRepo.findChildrenIds.mockResolvedValue([]);
+      bufaloRepo.animaisNaPropriedade.mockResolvedValue([]);
+      bufaloRepo.materiaisNaPropriedade.mockResolvedValue([]);
+      await expect(service.create({ idPropriedade: mockPropriedadeId, ...vinculo } as any, mockUser)).rejects.toThrow(BadRequestException);
+      await expect(service.update('animal', vinculo, mockUser)).rejects.toThrow(BadRequestException);
+      expect(bufaloRepo.create).not.toHaveBeenCalled();
+      expect(bufaloRepo.update).not.toHaveBeenCalled();
+    },
+  );
+
+  it('usa a propriedade do grupo como escopo da alteração em lote e da listagem', async () => {
+    authHelper.getUserPropriedades.mockResolvedValue([mockPropriedadeId, 'outra']);
+    usuarioPropriedadeRepo.buscarGrupoPorId.mockResolvedValue({ idGrupo: 'grupo', idPropriedade: mockPropriedadeId });
+    bufaloRepo.alterarGrupoEmLote.mockResolvedValue([]);
+    filtrosService.filtrarBufalos.mockResolvedValue({ data: [], total: 0, offset: 0, limit: 10 });
+    await service.updateGrupo({ idsBufalos: ['a', 'a', 'b'], idNovoGrupo: 'grupo' }, mockUser);
+    expect(bufaloRepo.alterarGrupoEmLote).toHaveBeenCalledWith(['a', 'b'], 'grupo', mockPropriedadeId);
+    await service.findByGrupo('grupo', mockUser);
+    expect(filtrosService.filtrarBufalos).toHaveBeenCalledWith(expect.objectContaining({ idPropriedade: mockPropriedadeId }), expect.anything());
   });
 });

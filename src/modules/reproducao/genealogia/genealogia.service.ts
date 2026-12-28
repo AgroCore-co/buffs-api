@@ -1,25 +1,21 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import { GenealogiaNodeDto, ArvoreGenealogicaDto } from './dto';
 import { GenealogiaRepositoryDrizzle } from './repositories/genealogia.repository.drizzle';
-import { UserMappingService } from '../../../core/services/user-mapping.service';
-import { UsuarioPropriedadeRepositoryDrizzle } from '../../usuario/repositories/usuario-propriedade.repository.drizzle';
-import { PropriedadeRepositoryHelper } from '../../usuario/repositories/helper/propriedade.repository.helper';
+import { AuthHelperService } from '../../../core/services/auth-helper.service';
 
 @Injectable()
 export class GenealogiaService {
   constructor(
     private readonly genealogiaRepo: GenealogiaRepositoryDrizzle,
-    private readonly userMappingService: UserMappingService,
-    private readonly usuarioPropriedadeRepo: UsuarioPropriedadeRepositoryDrizzle,
-    private readonly propriedadeHelper: PropriedadeRepositoryHelper,
+    private readonly auth: AuthHelperService,
   ) {}
 
   public async buildTree(id: string, maxDepth: number, user: any): Promise<GenealogiaNodeDto | null> {
     // Verifica se o usuário tem acesso ao búfalo
-    await this.verificarAcessoBufalo(id, user);
+    const propriedade = await this.propriedadeAutorizada(id, user);
 
     // Constrói a árvore completa
-    const arvoreCompleta = await this.construirArvoreCompleta(id, maxDepth);
+    const arvoreCompleta = await this.construirArvoreCompleta(id, maxDepth, propriedade);
 
     if (!arvoreCompleta) {
       throw new NotFoundException(`Búfalo com ID ${id} não encontrado.`);
@@ -29,41 +25,20 @@ export class GenealogiaService {
     return this.converterParaGenealogiaNode(arvoreCompleta);
   }
 
-  /**
-   * Verifica se o usuário tem acesso ao búfalo
-   */
-  private async verificarAcessoBufalo(bufaloId: string, user: any): Promise<void> {
-    // Obtém ID interno do usuário
-    const userId = await this.userMappingService.getInternalUserId(user.sub);
-
-    // Obtém ID da propriedade do búfalo
-    const bufaloPropriedadeId = await this.genealogiaRepo.getBufaloPropriedadeId(bufaloId);
-
-    if (!bufaloPropriedadeId) {
-      throw new NotFoundException(`Búfalo com ID ${bufaloId} não encontrado.`);
-    }
-
-    // Verifica se o usuário é dono da propriedade
-    const isDono = await this.propriedadeHelper.pertenceAoDono(bufaloPropriedadeId, userId);
-
-    if (isDono) {
-      return; // Usuário é dono, tem acesso
-    }
-
-    // Verifica se o usuário é funcionário da propriedade
-    const isFuncionario = await this.usuarioPropriedadeRepo.estaVinculado(userId, bufaloPropriedadeId);
-
-    if (!isFuncionario) {
-      throw new ForbiddenException(`Você não tem permissão para acessar este búfalo.`);
-    }
+  async propriedadeAutorizada(idBufalo: string, user: { sub?: string }): Promise<string> {
+    const propriedade = await this.genealogiaRepo.getBufaloPropriedadeId(idBufalo);
+    if (!propriedade) throw new NotFoundException('Búfalo não encontrado.');
+    const usuario = await this.auth.getUserId(user);
+    await this.auth.validatePropriedadeAccess(usuario, propriedade);
+    return propriedade;
   }
 
   /**
    * Constrói árvore genealógica completa com informações detalhadas
    * Usado pelo módulo de reprodução para visualização
    */
-  async construirArvoreCompleta(bufaloId: string, geracoes = 4): Promise<any> {
-    const bufalo = await this.genealogiaRepo.findBufaloById(bufaloId);
+  async construirArvoreCompleta(bufaloId: string, geracoes: number, propriedade: string): Promise<any> {
+    const bufalo = await this.genealogiaRepo.findBufaloById(bufaloId, propriedade);
 
     if (!bufalo) return null;
 
@@ -83,8 +58,8 @@ export class GenealogiaService {
     // Busca pai e mãe recursivamente em PARALELO se ainda não atingiu o limite
     if (geracoes > 1) {
       const [pai, mae] = await Promise.all([
-        bufalo.idPai ? this.construirArvoreCompleta(bufalo.idPai, geracoes - 1) : Promise.resolve(null),
-        bufalo.idMae ? this.construirArvoreCompleta(bufalo.idMae, geracoes - 1) : Promise.resolve(null),
+        bufalo.idPai ? this.construirArvoreCompleta(bufalo.idPai, geracoes - 1, propriedade) : Promise.resolve(null),
+        bufalo.idMae ? this.construirArvoreCompleta(bufalo.idMae, geracoes - 1, propriedade) : Promise.resolve(null),
       ]);
 
       arvore.pai = pai;
@@ -98,8 +73,8 @@ export class GenealogiaService {
    * Constrói árvore genealógica simplificada para cálculo de categoria ABCB
    * Usado pelo módulo de rebanho para categorização
    */
-  async construirArvoreParaCategoria(bufaloId: string, geracao = 1): Promise<ArvoreGenealogicaDto | null> {
-    const bufalo = await this.genealogiaRepo.findBufaloWithParents(bufaloId);
+  async construirArvoreParaCategoria(bufaloId: string, geracao: number, propriedade: string): Promise<ArvoreGenealogicaDto | null> {
+    const bufalo = await this.genealogiaRepo.findBufaloWithParents(bufaloId, propriedade);
 
     if (!bufalo) return null;
 
@@ -115,8 +90,8 @@ export class GenealogiaService {
     // Busca pai e mãe se necessário (até 4 gerações) em PARALELO
     if (geracao <= 4) {
       const [pai, mae] = await Promise.all([
-        bufalo.idPai ? this.construirArvoreParaCategoria(bufalo.idPai, geracao + 1) : Promise.resolve(null),
-        bufalo.idMae ? this.construirArvoreParaCategoria(bufalo.idMae, geracao + 1) : Promise.resolve(null),
+        bufalo.idPai ? this.construirArvoreParaCategoria(bufalo.idPai, geracao + 1, propriedade) : Promise.resolve(null),
+        bufalo.idMae ? this.construirArvoreParaCategoria(bufalo.idMae, geracao + 1, propriedade) : Promise.resolve(null),
       ]);
 
       arvore.pai = pai;
@@ -140,7 +115,8 @@ export class GenealogiaService {
     idRaca: string | null,
     idPai: string | null | undefined,
     idMae: string | null | undefined,
-    geracao = 1,
+    geracao: number,
+    propriedade: string,
   ): Promise<ArvoreGenealogicaDto | null> {
     // Cria o nó raiz com os dados fornecidos
     const arvore: ArvoreGenealogicaDto = {
@@ -155,8 +131,8 @@ export class GenealogiaService {
     // Busca pai e mãe se necessário (até 4 gerações) em PARALELO
     if (geracao <= 4) {
       const [pai, mae] = await Promise.all([
-        idPai ? this.construirArvoreParaCategoria(idPai, geracao + 1) : Promise.resolve(null),
-        idMae ? this.construirArvoreParaCategoria(idMae, geracao + 1) : Promise.resolve(null),
+        idPai ? this.construirArvoreParaCategoria(idPai, geracao + 1, propriedade) : Promise.resolve(null),
+        idMae ? this.construirArvoreParaCategoria(idMae, geracao + 1, propriedade) : Promise.resolve(null),
       ]);
 
       arvore.pai = pai;

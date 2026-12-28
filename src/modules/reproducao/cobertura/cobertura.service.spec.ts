@@ -14,13 +14,15 @@ describe('CoberturaService', () => {
   let authHelper: jest.Mocked<AuthHelperService>;
   let coberturaRepo: jest.Mocked<CoberturaRepositoryDrizzle>;
   let buscarAnimal: jest.Mock<any>;
+  let buscarMaterial: jest.Mock<any>;
 
   const user = { email: 'cobertura@example.com' };
 
   beforeEach(() => {
     buscarAnimal = jest.fn<any>();
+    buscarMaterial = jest.fn<any>();
     const databaseService = {
-      db: { query: { bufalo: { findFirst: buscarAnimal } } },
+      db: { query: { bufalo: { findFirst: buscarAnimal }, materialgenetico: { findFirst: buscarMaterial } } },
     } as unknown as jest.Mocked<DatabaseService>;
 
     authHelper = {
@@ -149,5 +151,38 @@ describe('CoberturaService', () => {
     coberturaRepo.registrarParto.mockResolvedValue({ cobertura: { status: 'Concluída' }, cicloLactacao: null } as any);
     await service.registrarParto('cobertura', { tipo_parto: 'Aborto', dt_parto: '2025-01-01' }, user);
     expect(coberturaRepo.registrarParto).toHaveBeenCalledWith('cobertura', 'Aborto', null);
+  });
+
+  it.each([
+    { tipoInseminacao: 'Monta Natural', idBufalo: 'macho' },
+    { tipoInseminacao: 'IA', idSemen: 'semen' },
+    { tipoInseminacao: 'TE', idSemen: 'embriao' },
+  ])('rejeita vínculos entre fazendas na criação e edição por $tipoInseminacao', async (vinculos) => {
+    authHelper.getUserPropriedades.mockResolvedValue(['prop-1', 'prop-2']);
+    const local = { sexo: 'F', idPropriedade: 'prop-1' };
+    const externo = { sexo: vinculos.idBufalo ? 'M' : 'F', idPropriedade: 'prop-2' };
+    buscarAnimal.mockResolvedValueOnce(local).mockResolvedValueOnce(externo);
+    buscarMaterial.mockResolvedValue(vinculos.tipoInseminacao === 'TE'
+      ? { tipo: 'Embrião', idPropriedade: 'prop-1', idBufaloOrigem: 'doadora-externa' }
+      : { tipo: 'Sêmen', idPropriedade: 'prop-2' });
+
+    const dto = { ...vinculos, idBufala: 'receptora', idPropriedade: 'prop-1', dtEvento: '2026-01-01' };
+    await expect(service.create(dto, user)).rejects.toThrow(BadRequestException);
+    expect(coberturaRepo.create).not.toHaveBeenCalled();
+
+    buscarAnimal.mockReset().mockResolvedValueOnce(local).mockResolvedValueOnce(externo);
+    coberturaRepo.findById.mockResolvedValue({ idBufala: 'receptora', idPropriedade: 'prop-1', tipoInseminacao: vinculos.tipoInseminacao } as any);
+    await expect(service.update('cobertura', vinculos.idBufalo ? { idBufalo: vinculos.idBufalo } : { idSemen: vinculos.idSemen }, user))
+      .rejects.toThrow(BadRequestException);
+    expect(coberturaRepo.update).not.toHaveBeenCalled();
+  });
+
+  it('armazena o embrião de TE no campo de material e usa a doadora apenas na validação', async () => {
+    buscarAnimal.mockResolvedValue({ sexo: 'F', idPropriedade: 'prop-1' });
+    buscarMaterial.mockResolvedValue({ tipo: 'Embrião', idPropriedade: 'prop-1', idBufaloOrigem: 'doadora' });
+    coberturaRepo.create.mockResolvedValue({ idReproducao: 'nova' } as any);
+    await service.create({ idBufala: 'receptora', idPropriedade: 'prop-1', tipoInseminacao: 'TE', idSemen: 'embriao', dtEvento: '2026-01-01' }, user);
+    expect(coberturaRepo.create).toHaveBeenCalledWith(expect.objectContaining({ idSemen: 'embriao' }));
+    expect(coberturaRepo.create.mock.calls[0][0]).not.toHaveProperty('idDoadora');
   });
 });

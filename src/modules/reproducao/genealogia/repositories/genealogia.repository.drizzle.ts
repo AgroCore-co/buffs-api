@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../../../../core/database/database.service';
-import { eq, inArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { bufalo } from '../../../../database/schema';
 
 /**
@@ -18,9 +18,9 @@ export class GenealogiaRepositoryDrizzle {
   /**
    * Busca búfalo por ID com informações de raça
    */
-  async findBufaloById(idBufalo: string) {
+  async findBufaloById(idBufalo: string, propriedade: string) {
     const result = await this.databaseService.db.query.bufalo.findFirst({
-      where: eq(bufalo.idBufalo, idBufalo),
+      where: and(eq(bufalo.idBufalo, idBufalo), eq(bufalo.idPropriedade, propriedade)),
       with: {
         raca: {
           columns: {
@@ -36,9 +36,9 @@ export class GenealogiaRepositoryDrizzle {
   /**
    * Busca búfalo apenas com IDs de pai e mãe (para recursão)
    */
-  async findBufaloWithParents(idBufalo: string) {
+  async findBufaloWithParents(idBufalo: string, propriedade: string) {
     const result = await this.databaseService.db.query.bufalo.findFirst({
-      where: eq(bufalo.idBufalo, idBufalo),
+      where: and(eq(bufalo.idBufalo, idBufalo), eq(bufalo.idPropriedade, propriedade)),
       columns: {
         idBufalo: true,
         idRaca: true,
@@ -83,11 +83,12 @@ export class GenealogiaRepositoryDrizzle {
   /**
    * Busca nome e ID de múltiplos búfalos em uma única query (batch lookup)
    */
-  async findBufalosByIds(ids: string[]): Promise<Map<string, string>> {
+  async findBufalosByIds(ids: string[], propriedade: string, apenasMachosAtivos = false): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
 
     const results = await this.databaseService.db.query.bufalo.findMany({
-      where: inArray(bufalo.idBufalo, ids),
+      where: and(inArray(bufalo.idBufalo, ids), eq(bufalo.idPropriedade, propriedade),
+        apenasMachosAtivos ? and(eq(bufalo.sexo, 'M'), eq(bufalo.status, true), isNull(bufalo.deletedAt)) : undefined),
       columns: {
         idBufalo: true,
         nome: true,

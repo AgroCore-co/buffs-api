@@ -29,7 +29,6 @@ export class GrupoRepositoryDrizzle {
     const data: any = { updatedAt: new Date().toISOString() };
     if (dto.nomeGrupo) data.nomeGrupo = dto.nomeGrupo;
     if (dto.color) data.color = dto.color;
-    if (dto.idPropriedade) data.idPropriedade = dto.idPropriedade;
 
     const [result] = await this.databaseService.db.update(grupo).set(data).where(eq(grupo.idGrupo, id)).returning();
     return result || null;

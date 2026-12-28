@@ -107,10 +107,10 @@ export class GrupoService implements ISoftDelete {
     this.logger.log('Iniciando atualização de grupo', { module: 'GrupoService', method: 'update', grupoId: id });
 
     const userId = await this.authHelper.getUserId(user);
-    await this.findGrupoForUser(id, userId);
+    const atual = await this.findGrupoForUser(id, userId);
 
-    if (updateGrupoDto.idPropriedade) {
-      await this.validatePropriedadeAccess(userId, updateGrupoDto.idPropriedade);
+    if (updateGrupoDto.idPropriedade !== undefined && updateGrupoDto.idPropriedade !== atual.idPropriedade) {
+      throw new BadRequestException('A propriedade do grupo não pode ser alterada.');
     }
 
     const data = await this.grupoRepository.update(id, updateGrupoDto);

@@ -86,7 +86,7 @@ export class ResumoReprodutivoService {
     let genealogia: any = undefined;
     if (includeGenealogia) {
       try {
-        genealogia = await this.genealogiaService.construirArvoreCompleta(idBufalo, 3);
+        genealogia = await this.genealogiaService.construirArvoreCompleta(idBufalo, 3, bufalo.idPropriedade);
       } catch (err) {
         this.logger.warn('Falha ao buscar genealogia no resumo reprodutivo', {
           module: 'ResumoReprodutivoService',
