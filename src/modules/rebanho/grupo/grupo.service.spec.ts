@@ -63,7 +63,7 @@ describe('GrupoService', () => {
     cacheService = module.get(CacheService);
   });
 
-  it('deve validar ownership e invalidar cache ao criar', async () => {
+  it('deve validar ownership ao criar', async () => {
     authHelper.getUserId.mockResolvedValue('user-1');
     authHelper.validatePropriedadeAccess.mockResolvedValue();
     repository.create.mockResolvedValue({
@@ -71,12 +71,10 @@ describe('GrupoService', () => {
       nomeGrupo: 'Lactacao',
       idPropriedade: 'prop-1',
     } as any);
-    cacheService.reset.mockResolvedValue();
 
     await service.create({ nomeGrupo: 'Lactacao', idPropriedade: 'prop-1' } as any, mockUser);
 
     expect(authHelper.validatePropriedadeAccess).toHaveBeenCalledWith('user-1', 'prop-1');
-    expect(cacheService.reset).toHaveBeenCalled();
   });
 
   it('deve listar grupos somente das propriedades do usuário', async () => {

@@ -46,13 +46,12 @@ describe('AlimentacaoDefService', () => {
       reset: jest.fn(),
     } as unknown as jest.Mocked<CacheService>;
 
-    service = new AlimentacaoDefService(repository, logger, authHelper, cacheService);
+    service = new AlimentacaoDefService(repository, logger, authHelper);
 
     authHelper.validatePropriedadeAccess.mockResolvedValue();
-    cacheService.reset.mockResolvedValue();
   });
 
-  it('deve validar ownership e invalidar cache ao criar', async () => {
+  it('deve validar ownership ao criar', async () => {
     const dto: CreateAlimentacaoDefDto = {
       id_propriedade: 'prop-1',
       tipo_alimentacao: 'Concentrado',
@@ -64,11 +63,10 @@ describe('AlimentacaoDefService', () => {
     const result = await service.create(dto, 'user-1');
 
     expect(authHelper.validatePropriedadeAccess).toHaveBeenCalledWith('user-1', 'prop-1');
-    expect(cacheService.reset).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({ idAlimentDef: 'def-1' });
   });
 
-  it('deve retornar void no remove e invalidar cache', async () => {
+  it('deve retornar void no remove', async () => {
     repository.findOne.mockResolvedValue({ data: entity, error: null });
     repository.remove.mockResolvedValue({ data: null, error: null });
 
@@ -76,7 +74,6 @@ describe('AlimentacaoDefService', () => {
 
     expect(result).toBeUndefined();
     expect(authHelper.validatePropriedadeAccess).toHaveBeenCalledWith('user-1', 'prop-1');
-    expect(cacheService.reset).toHaveBeenCalledTimes(1);
   });
 
   it('deve bloquear listagem por propriedade sem acesso', async () => {

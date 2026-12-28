@@ -45,9 +45,8 @@ export class PredicaoProducaoService implements OnModuleInit {
    */
   async predizerProducaoIndividual(idFemea: string, userId: string): Promise<PredicaoProducaoResponseDto> {
     const url = `${this.iaApiUrl}/predicao-individual`;
-    const cacheKey = `predicao:producao:${userId}:${idFemea}`;
-
-    await this.genealogiaService.buildTree(idFemea, 1, { sub: userId });
+    const propriedade = await this.genealogiaService.propriedadeAutorizada(idFemea, { sub: userId });
+    const cacheKey = `predicao:producao:${propriedade}:${userId}:${idFemea}`;
 
     this.logger.log(`Solicitando predição de produção para fêmea ${idFemea}`);
 

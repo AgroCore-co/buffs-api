@@ -7,7 +7,6 @@ import { AlimentacaoDefRepositoryDrizzle } from './repositories/alimentacao-def.
 import { PaginationDto, PaginatedResponse } from '../../../core/dto/pagination.dto';
 import { calculatePaginationParams, createPaginatedResponse } from '../../../core/utils/pagination.utils';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
-import { CacheService } from '../../../core/cache/cache.service';
 
 type AlimentacaoDefEntity = {
   idAlimentDef: string;
@@ -25,7 +24,6 @@ export class AlimentacaoDefService {
     private readonly alimentacaoDefRepo: AlimentacaoDefRepositoryDrizzle,
     private readonly logger: LoggerService,
     private readonly authHelper: AuthHelperService,
-    private readonly cacheService: CacheService,
   ) {}
 
   private toError(error: unknown): Error {
@@ -50,10 +48,6 @@ export class AlimentacaoDefService {
     await this.authHelper.validatePropriedadeAccess(userId, idPropriedade);
   }
 
-  private async invalidateCache(): Promise<void> {
-    await this.cacheService.reset();
-  }
-
   async create(createAlimentacaoDefDto: CreateAlimentacaoDefDto, userId: string) {
     await this.validateOwnership(userId, createAlimentacaoDefDto.id_propriedade);
 
@@ -64,7 +58,6 @@ export class AlimentacaoDefService {
       throw new InternalServerErrorException('Falha ao criar a alimentação definida.');
     }
 
-    await this.invalidateCache();
 
     return formatDateFields(data);
   }
@@ -117,7 +110,6 @@ export class AlimentacaoDefService {
       throw new InternalServerErrorException('Falha ao atualizar a alimentação definida.');
     }
 
-    await this.invalidateCache();
 
     return formatDateFields(data);
   }
@@ -133,6 +125,5 @@ export class AlimentacaoDefService {
       throw new InternalServerErrorException('Falha ao deletar a alimentação definida.');
     }
 
-    await this.invalidateCache();
   }
 }

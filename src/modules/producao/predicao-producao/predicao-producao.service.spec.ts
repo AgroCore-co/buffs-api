@@ -40,12 +40,12 @@ describe('PredicaoProducaoService', () => {
       set: jest.fn(),
     } as unknown as jest.Mocked<CacheService>;
 
-    genealogiaService = { buildTree: jest.fn<any>().mockResolvedValue({}) } as unknown as jest.Mocked<GenealogiaService>;
+    genealogiaService = { propriedadeAutorizada: jest.fn<any>().mockResolvedValue('fazenda') } as unknown as jest.Mocked<GenealogiaService>;
     service = new PredicaoProducaoService(httpService, configService, cacheService, genealogiaService);
   });
 
   it('nega acesso antes de consultar o cache ou a IA', async () => {
-    genealogiaService.buildTree.mockRejectedValue(new NotFoundException());
+    genealogiaService.propriedadeAutorizada.mockRejectedValue(new NotFoundException());
     await expect(service.predizerProducaoIndividual('animal', 'user-1')).rejects.toBeInstanceOf(NotFoundException);
     expect(cacheService.get).not.toHaveBeenCalled();
     expect(httpService.post).not.toHaveBeenCalled();
@@ -80,7 +80,7 @@ describe('PredicaoProducaoService', () => {
         timeout: 30000,
       },
     );
-    expect(cacheService.set).toHaveBeenCalledWith(`predicao:producao:user-10:${idFemea}`, payload, 600000);
+    expect(cacheService.set).toHaveBeenCalledWith(`predicao:producao:fazenda:user-10:${idFemea}`, payload, 600000);
   });
 
   it('deve isolar cache por usuario e femea', async () => {
@@ -97,8 +97,8 @@ describe('PredicaoProducaoService', () => {
     await service.predizerProducaoIndividual(idFemeaA, 'user-77');
     await service.predizerProducaoIndividual(idFemeaB, 'user-77');
 
-    expect(cacheService.get).toHaveBeenNthCalledWith(1, `predicao:producao:user-77:${idFemeaA}`);
-    expect(cacheService.get).toHaveBeenNthCalledWith(2, `predicao:producao:user-77:${idFemeaB}`);
+    expect(cacheService.get).toHaveBeenNthCalledWith(1, `predicao:producao:fazenda:user-77:${idFemeaA}`);
+    expect(cacheService.get).toHaveBeenNthCalledWith(2, `predicao:producao:fazenda:user-77:${idFemeaB}`);
     expect(httpService.post).toHaveBeenCalledTimes(2);
   });
 });

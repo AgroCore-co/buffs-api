@@ -11,7 +11,6 @@ import { ISoftDelete } from '../../../core/interfaces/soft-delete.interface';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { formatDateFields } from '../../../core/utils/date-formatter.utils';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
-import { CacheService } from '../../../core/cache/cache.service';
 
 import { BufaloRepositoryDrizzle } from './repositories/bufalo.repository.drizzle';
 import { UsuarioPropriedadeRepositoryDrizzle } from './repositories/usuario-propriedade.repository.drizzle';
@@ -60,7 +59,6 @@ export class BufaloService implements ISoftDelete {
     private readonly filtrosService: BufaloFiltrosService,
     private readonly authHelper: AuthHelperService,
     private readonly loggerService: LoggerService,
-    private readonly cacheService: CacheService,
   ) {}
 
   // ==================== AUTENTICAÇÃO E AUTORIZAÇÃO ====================
@@ -71,13 +69,6 @@ export class BufaloService implements ISoftDelete {
    */
   async invalidarCachePropriedades(userId: string): Promise<void> {
     await this.authHelper.invalidarCachePropriedades(userId);
-  }
-
-  /**
-   * Invalida cache HTTP e demais chaves em memória compartilhada.
-   */
-  private async invalidateCache(): Promise<void> {
-    await this.cacheService.reset();
   }
 
   /**
@@ -487,7 +478,7 @@ export class BufaloService implements ISoftDelete {
 
       // 3. Cria no banco
       const novoBufalo = await this.bufaloRepo.create(dadosFinais);
-      await this.invalidateCache();
+
 
       this.loggerService.log(`Búfalo criado: ${novoBufalo.nome || novoBufalo.brinco}`, { service: 'BufaloService', method: 'create' });
       return novoBufalo;
@@ -730,7 +721,7 @@ export class BufaloService implements ISoftDelete {
 
     // Atualiza no banco
     const bufaloAtualizado = await this.bufaloRepo.update(id, dadosAtualizados);
-    await this.invalidateCache();
+
 
     this.loggerService.log(`Búfalo atualizado: ${id}`, { service: 'BufaloService', method: 'update' });
     return bufaloAtualizado;
@@ -762,7 +753,7 @@ export class BufaloService implements ISoftDelete {
 
     // Marca como deletado (soft delete)
     const bufaloRemovido = await this.bufaloRepo.softDelete(id);
-    await this.invalidateCache();
+
 
     this.loggerService.log(`Búfalo removido (soft delete): ${id}`, { service: 'BufaloService', method: 'softDelete' });
     return {
@@ -786,7 +777,7 @@ export class BufaloService implements ISoftDelete {
 
     // Restaura (remove deletedAt)
     const bufaloRestaurado = await this.bufaloRepo.restore(id);
-    await this.invalidateCache();
+
 
     this.loggerService.log(`Búfalo restaurado: ${id}`, { service: 'BufaloService', method: 'restore' });
     return {
@@ -817,7 +808,7 @@ export class BufaloService implements ISoftDelete {
     if (!ids.length) throw new BadRequestException('Informe pelo menos um búfalo.');
     const propriedade = await this.validateGrupoAccess(updateGrupoDto.idNovoGrupo, userId);
     const bufalosAtualizados = await this.bufaloRepo.alterarGrupoEmLote(ids, updateGrupoDto.idNovoGrupo, propriedade);
-    await this.invalidateCache();
+
 
     this.loggerService.log(`Grupo atualizado para ${ids.length} búfalos`, { service: 'BufaloService', method: 'updateGrupo' });
     return {
@@ -998,7 +989,7 @@ export class BufaloService implements ISoftDelete {
     // Atualiza no banco
     await this.bufaloRepo.update(id_bufalo, { categoria });
     if (shouldInvalidateCache) {
-      await this.invalidateCache();
+
     }
 
     return {
@@ -1039,7 +1030,7 @@ export class BufaloService implements ISoftDelete {
     }
 
     if (atualizados > 0) {
-      await this.invalidateCache();
+
     }
 
     return {
@@ -1124,7 +1115,7 @@ export class BufaloService implements ISoftDelete {
 
       // Inativa o búfalo usando o repository Drizzle
       const bufaloInativado = await this.bufaloRepo.inativar(id, inativarDto.dataBaixa, inativarDto.motivoInativo);
-      await this.invalidateCache();
+
 
       this.loggerService.log(`Búfalo inativado com sucesso: ${id}`, {
         module: 'BufaloService',
@@ -1206,7 +1197,7 @@ export class BufaloService implements ISoftDelete {
 
       // Reativa o búfalo usando o repository Drizzle
       const bufaloReativado = await this.bufaloRepo.reativar(id);
-      await this.invalidateCache();
+
 
       this.loggerService.log(`Búfalo reativado com sucesso: ${id}`, {
         module: 'BufaloService',

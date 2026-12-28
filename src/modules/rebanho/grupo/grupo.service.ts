@@ -9,7 +9,6 @@ import { formatDateFields, formatDateFieldsArray } from '../../../core/utils/dat
 import { ISoftDelete } from '../../../core/interfaces';
 import { GrupoRepositoryDrizzle } from './repositories/grupo.repository.drizzle';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
-import { CacheService } from '../../../core/cache/cache.service';
 
 @Injectable()
 export class GrupoService implements ISoftDelete {
@@ -17,12 +16,7 @@ export class GrupoService implements ISoftDelete {
     private readonly grupoRepository: GrupoRepositoryDrizzle,
     private readonly logger: LoggerService,
     private readonly authHelper: AuthHelperService,
-    private readonly cacheService: CacheService,
   ) {}
-
-  private async invalidateCache(): Promise<void> {
-    await this.cacheService.reset();
-  }
 
   private async validatePropriedadeAccess(userId: string, idPropriedade?: string | null): Promise<void> {
     if (!idPropriedade) {
@@ -51,7 +45,7 @@ export class GrupoService implements ISoftDelete {
     await this.validatePropriedadeAccess(userId, createGrupoDto.idPropriedade);
 
     const data = await this.grupoRepository.create(createGrupoDto);
-    await this.invalidateCache();
+
 
     this.logger.log('Grupo criado com sucesso', { module: 'GrupoService', method: 'create', grupoId: data.idGrupo });
     return formatDateFields(data);
@@ -114,7 +108,7 @@ export class GrupoService implements ISoftDelete {
     }
 
     const data = await this.grupoRepository.update(id, updateGrupoDto);
-    await this.invalidateCache();
+
 
     this.logger.log('Grupo atualizado com sucesso', { module: 'GrupoService', method: 'update', grupoId: id });
     return formatDateFields(data);
@@ -132,7 +126,7 @@ export class GrupoService implements ISoftDelete {
     await this.findGrupoForUser(id, userId);
 
     const data = await this.grupoRepository.softDelete(id);
-    await this.invalidateCache();
+
 
     this.logger.log('Grupo removido com sucesso (soft delete)', { module: 'GrupoService', method: 'softDelete', grupoId: id });
     return {
@@ -153,7 +147,7 @@ export class GrupoService implements ISoftDelete {
     }
 
     const data = await this.grupoRepository.restore(id);
-    await this.invalidateCache();
+
 
     this.logger.log('Grupo restaurado com sucesso', { module: 'GrupoService', method: 'restore', grupoId: id });
     return {

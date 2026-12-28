@@ -102,45 +102,12 @@ export class CacheService {
     }
   }
 
-  /**
-   * Limpar todo o cache
-   */
-  async reset(): Promise<void> {
-    try {
-      // O cache-manager v5 usa store.reset() se disponível
-      const store = (this.cacheManager as Cache & { store?: { reset?: () => Promise<void> } }).store;
-      if (store && typeof store.reset === 'function') {
-        await store.reset();
-        this.logger.log('Cache completamente limpo', { module: 'CacheService', method: 'reset' });
-      } else {
-        // Fallback: não há método reset disponível
-        this.logger.warn('Reset não disponível neste cache store - use invalidateKeys para chaves específicas', {
-          module: 'CacheService',
-          method: 'reset',
-        });
-      }
-    } catch (error: unknown) {
-      this.logger.warn('Erro ao limpar cache', { module: 'CacheService', method: 'reset', error: getErrorMessage(error) });
-    }
-  }
-
-  /**
-   * Padrão cache-aside - buscar ou executar função
-   */
   async getOrSet<T>(key: string, fetchFunction: () => Promise<T>, ttl = 300000): Promise<T> {
-    try {
-      let data = await this.get<T>(key);
-
-      if (!data) {
-        data = await fetchFunction();
-        await this.set(key, data, ttl);
-      }
-
-      return data;
-    } catch (error: unknown) {
-      this.logger.warn(`Erro no getOrSet para ${key}`, { module: 'CacheService', method: 'getOrSet', error: getErrorMessage(error) });
-      return await fetchFunction(); // Fallback para busca direta
-    }
+    const cached = await this.get<T>(key);
+    if (cached !== undefined && cached !== null) return cached;
+    const data = await fetchFunction();
+    await this.set(key, data, ttl);
+    return data;
   }
 
   /**
@@ -150,14 +117,6 @@ export class CacheService {
     for (const key of keys) {
       await this.del(key);
     }
-  }
-
-  /**
-   * Gerar chave de cache baseada no usuário
-   */
-  generateUserKey(userId: string, resource: string, params?: Record<string, unknown>): string {
-    const paramStr = params ? `:${Buffer.from(JSON.stringify(params)).toString('base64').slice(0, 10)}` : '';
-    return `user:${userId}:${resource}${paramStr}`;
   }
 
   private resolveRedisIncrementClient(): RedisIncrementClient | undefined {

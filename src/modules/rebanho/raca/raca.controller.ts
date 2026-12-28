@@ -1,5 +1,4 @@
-import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe, UseInterceptors } from '@nestjs/common';
-import { CacheInterceptor, CacheTTL } from '@nestjs/cache-manager';
+import { Controller, Get, Post, Body, UseGuards, Param, Patch, Delete, ParseUUIDPipe } from '@nestjs/common';
 import { RacaService } from './raca.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { CreateRacaDto, UpdateRacaDto } from './dto';
@@ -17,8 +16,6 @@ export class RacaController {
   ) {}
 
   @Get()
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600000) // 1 hora - raças são dados estáticos
   @ApiOperation({
     summary: 'Lista todas as raças',
     description: 'Retorna uma lista de todas as raças de búfalos cadastradas no sistema, ordenadas alfabeticamente.',
@@ -31,8 +28,6 @@ export class RacaController {
   }
 
   @Get(':id')
-  @UseInterceptors(CacheInterceptor)
-  @CacheTTL(3600000) // 1 hora
   @ApiOperation({
     summary: 'Busca uma raça específica',
     description: 'Retorna os dados de uma raça específica pelo ID.',
