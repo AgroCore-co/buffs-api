@@ -13,6 +13,8 @@ import { DataIngestionValidator } from '../validators/data-ingestion.validator';
 import { MulterFile } from '../interfaces';
 import { ImportResponseDto } from '../dto';
 
+import { BrincoEmUsoException } from '../../rebanho/bufalo/brinco-em-uso.exception';
+
 const colunas = [
   'nome',
   'brinco',
@@ -44,9 +46,11 @@ const propriedadesBanco: Record<string, string> = {
 class BrincoDuplicadoError extends Error {
   constructor(
     readonly brinco: string,
-    total: number,
+    total?: number,
   ) {
-    super(`Foram detectadas ${total} ocorrências do brinco "${brinco}" entre a planilha e os cadastros da propriedade. Por gentileza, verifique.`);
+    super(total === undefined
+      ? `Já existe um cadastro com o brinco "${brinco}" nesta propriedade. Por gentileza, verifique.`
+      : `Foram detectadas ${total} ocorrências do brinco "${brinco}" entre a planilha e os cadastros da propriedade. Por gentileza, verifique.`);
   }
 }
 
@@ -154,7 +158,8 @@ export class BufalosPlanilhaService {
         }
         try {
           await this.animais.create(dto, user);
-        } catch {
+        } catch (error) {
+          if (error instanceof BrincoEmUsoException) throw new BrincoDuplicadoError(brinco);
           throw new Error('Não foi possível cadastrar o búfalo; confira os dados e referências.');
         }
         brincos.add(chave);

@@ -3,6 +3,8 @@ import { DatabaseService } from 'src/core/database/database.service';
 import { eq, and, or, inArray, ilike, sql, desc, asc, count, isNull, gt, exists } from 'drizzle-orm';
 import { bufalo, raca, grupo, propriedade, materialgenetico } from 'src/database/schema';
 
+import { BrincoEmUsoException } from '../brinco-em-uso.exception';
+
 /**
  * Repository para queries de búfalos usando Drizzle ORM.
  * POC: Implementação paralela ao repositório Supabase original.
@@ -537,6 +539,7 @@ export class BufaloRepositoryDrizzle {
 
       return novoBufalo;
     } catch (error) {
+      this.tratarBrincoDuplicado(error);
       throw new InternalServerErrorException(`Erro ao criar búfalo: ${error.message}`);
     }
   }
@@ -585,6 +588,7 @@ export class BufaloRepositoryDrizzle {
 
       return result;
     } catch (error) {
+      this.tratarBrincoDuplicado(error);
       throw new InternalServerErrorException(`Erro ao atualizar búfalo: ${error.message}`);
     }
   }
@@ -807,6 +811,7 @@ export class BufaloRepositoryDrizzle {
 
       return result;
     } catch (error) {
+      this.tratarBrincoDuplicado(error);
       throw new InternalServerErrorException(`Erro ao restaurar búfalo: ${error.message}`);
     }
   }
@@ -958,6 +963,15 @@ export class BufaloRepositoryDrizzle {
       return bufaloReativado;
     } catch (error) {
       throw new InternalServerErrorException(`Erro ao reativar búfalo: ${error.message}`);
+    }
+  }
+
+  private tratarBrincoDuplicado(error: unknown) {
+    if (typeof error !== 'object' || error === null) return;
+    const falha = error as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } };
+    const origem = falha.cause ?? falha;
+    if (origem.code === '23505' && origem.constraint === 'ux_bufalo_brinco_propriedade_ativo') {
+      throw new BrincoEmUsoException();
     }
   }
 

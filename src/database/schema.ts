@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, index, foreignKey, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, index, uniqueIndex, foreignKey, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { geometry } from './custom-types';
 
@@ -48,6 +48,13 @@ export const ciclolactacao = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_ciclolactacao').on(table.idCicloLactacao, table.idPropriedade, table.idBufala),
+    check('ck_escopo_ciclolactacao_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idBufala, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_ciclolactacao_bufala',
+    }),
     index('idx_ciclolactacao_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -88,6 +95,12 @@ export const alertas = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_alertas_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.animalId, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_alertas_animal',
+    }),
     index('idx_alerta_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -123,6 +136,12 @@ export const coleta = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_coleta_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idIndustria, table.idPropriedade],
+      foreignColumns: [industria.idIndustria, industria.idPropriedade],
+      name: 'fk_escopo_coleta_industria',
+    }),
     index('idx_coleta_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -162,6 +181,22 @@ export const movlote = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_movlote_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idGrupo, table.idPropriedade],
+      foreignColumns: [grupo.idGrupo, grupo.idPropriedade],
+      name: 'fk_escopo_movlote_grupo',
+    }),
+    foreignKey({
+      columns: [table.idLoteAtual, table.idPropriedade],
+      foreignColumns: [lote.idLote, lote.idPropriedade],
+      name: 'fk_escopo_movlote_lote_atual',
+    }),
+    foreignKey({
+      columns: [table.idLoteAnterior, table.idPropriedade],
+      foreignColumns: [lote.idLote, lote.idPropriedade],
+      name: 'fk_escopo_movlote_lote_anterior',
+    }),
     index('idx_movlote_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -208,6 +243,18 @@ export const dadoslactacao = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_dadoslactacao_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    check('ck_escopo_dadoslactacao_ciclo_com_animal', sql`${table.idCicloLactacao} IS NULL OR ${table.idBufala} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idBufala, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_dadoslactacao_bufala',
+    }),
+    foreignKey({
+      columns: [table.idCicloLactacao, table.idPropriedade, table.idBufala],
+      foreignColumns: [ciclolactacao.idCicloLactacao, ciclolactacao.idPropriedade, ciclolactacao.idBufala],
+      name: 'fk_escopo_dadoslactacao_ciclo',
+    }),
     index('idx_dadoslactacao_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -251,6 +298,7 @@ export const estoqueleite = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_estoqueleite_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
     index('idx_estoqueleite_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -275,6 +323,7 @@ export const dadossanitarios = pgTable(
       .primaryKey()
       .notNull(),
     idBufalo: uuid('id_bufalo'),
+    idPropriedade: uuid('id_propriedade'),
     idUsuario: uuid('id_usuario'),
     idMedicao: uuid('id_medicao'),
     dtAplicacao: timestamp('dt_aplicacao', { withTimezone: true, mode: 'string' }).notNull(),
@@ -289,6 +338,18 @@ export const dadossanitarios = pgTable(
     observacao: varchar({ length: 255 }),
   },
   (table) => [
+    check('ck_escopo_dadossanitarios_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    check('ck_escopo_dadossanitarios_animal', sql`${table.idBufalo} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idBufalo, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_dadossanitarios_animal',
+    }),
+    foreignKey({
+      columns: [table.idMedicao, table.idPropriedade],
+      foreignColumns: [medicacoes.idMedicacao, medicacoes.idPropriedade],
+      name: 'fk_escopo_dadossanitarios_medicacao',
+    }),
     index('idx_dadossanitarios_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -325,6 +386,8 @@ export const alimentacaodef = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_alimentacaodef').on(table.idAlimentDef, table.idPropriedade),
+    check('ck_escopo_alimentacaodef_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
     index('idx_alimentacaodef_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -369,6 +432,35 @@ export const bufalo = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_bufalo').on(table.idBufalo, table.idPropriedade),
+    check('ck_escopo_bufalo_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idGrupo, table.idPropriedade],
+      foreignColumns: [grupo.idGrupo, grupo.idPropriedade],
+      name: 'fk_escopo_bufalo_grupo',
+    }),
+    foreignKey({
+      columns: [table.idPai, table.idPropriedade],
+      foreignColumns: [table.idBufalo, table.idPropriedade],
+      name: 'fk_escopo_bufalo_pai',
+    }),
+    foreignKey({
+      columns: [table.idMae, table.idPropriedade],
+      foreignColumns: [table.idBufalo, table.idPropriedade],
+      name: 'fk_escopo_bufalo_mae',
+    }),
+    foreignKey({
+      columns: [table.idPaiSemen, table.idPropriedade],
+      foreignColumns: [materialgenetico.idMaterial, materialgenetico.idPropriedade],
+      name: 'fk_escopo_bufalo_semen',
+    }),
+    foreignKey({
+      columns: [table.idMaeOvulo, table.idPropriedade],
+      foreignColumns: [materialgenetico.idMaterial, materialgenetico.idPropriedade],
+      name: 'fk_escopo_bufalo_ovulo',
+    }),
+    uniqueIndex('ux_bufalo_brinco_propriedade_ativo').on(table.idPropriedade, sql`lower(btrim(${table.brinco}))`)
+      .where(sql`${table.deletedAt} IS NULL AND btrim(${table.brinco}) <> ''`),
     index('idx_bufalo_brinco').using('btree', table.brinco.asc().nullsLast().op('text_ops')),
     index('idx_bufalo_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
@@ -461,6 +553,8 @@ export const industria = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_industria').on(table.idIndustria, table.idPropriedade),
+    check('ck_escopo_industria_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
     index('idx_industria_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -494,6 +588,27 @@ export const dadosreproducao = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_dadosreproducao_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idBufala, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_dadosreproducao_receptora',
+    }),
+    foreignKey({
+      columns: [table.idBufalo, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_dadosreproducao_macho',
+    }),
+    foreignKey({
+      columns: [table.idSemen, table.idPropriedade],
+      foreignColumns: [materialgenetico.idMaterial, materialgenetico.idPropriedade],
+      name: 'fk_escopo_dadosreproducao_semen',
+    }),
+    foreignKey({
+      columns: [table.idOvulo, table.idPropriedade],
+      foreignColumns: [materialgenetico.idMaterial, materialgenetico.idPropriedade],
+      name: 'fk_escopo_dadosreproducao_ovulo',
+    }),
     index('idx_dadosreproducao_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -540,6 +655,8 @@ export const grupo = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_grupo').on(table.idGrupo, table.idPropriedade),
+    check('ck_escopo_grupo_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
     index('idx_grupo_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -591,6 +708,13 @@ export const lote = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_lote').on(table.idLote, table.idPropriedade),
+    check('ck_escopo_lote_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idGrupo, table.idPropriedade],
+      foreignColumns: [grupo.idGrupo, grupo.idPropriedade],
+      name: 'fk_escopo_lote_grupo',
+    }),
     index('idx_lote_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -661,6 +785,17 @@ export const alimregistro = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    check('ck_escopo_alimregistro_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idGrupo, table.idPropriedade],
+      foreignColumns: [grupo.idGrupo, grupo.idPropriedade],
+      name: 'fk_escopo_alimregistro_grupo',
+    }),
+    foreignKey({
+      columns: [table.idAlimentDef, table.idPropriedade],
+      foreignColumns: [alimentacaodef.idAlimentDef, alimentacaodef.idPropriedade],
+      name: 'fk_escopo_alimregistro_definicao',
+    }),
     index('idx_registroalimentacao_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -740,6 +875,8 @@ export const medicacoes = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_medicacoes').on(table.idMedicacao, table.idPropriedade),
+    check('ck_escopo_medicacoes_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
     index('idx_medicacao_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -769,6 +906,13 @@ export const materialgenetico = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_escopo_materialgenetico').on(table.idMaterial, table.idPropriedade),
+    check('ck_escopo_materialgenetico_propriedade', sql`${table.idPropriedade} IS NOT NULL`),
+    foreignKey({
+      columns: [table.idBufaloOrigem, table.idPropriedade],
+      foreignColumns: [bufalo.idBufalo, bufalo.idPropriedade],
+      name: 'fk_escopo_materialgenetico_origem',
+    }),
     index('idx_materialgenetico_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),

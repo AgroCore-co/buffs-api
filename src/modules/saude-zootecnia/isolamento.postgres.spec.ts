@@ -30,7 +30,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     pool = new Pool({ connectionString: url, options: `-c search_path=${namespace}` });
     await pool.query(`CREATE TABLE bufalo (id_bufalo uuid PRIMARY KEY, id_propriedade uuid, nome varchar, brinco varchar, deleted_at timestamptz);
       CREATE TABLE medicacoes (id_medicacao uuid PRIMARY KEY, tipo_tratamento varchar, medicacao varchar, descricao varchar, id_propriedade uuid, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz);
-      CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY DEFAULT gen_random_uuid(), id_bufalo uuid, id_usuario uuid, id_medicao uuid, dt_aplicacao timestamptz, dosagem numeric, unidade_medida varchar, doenca varchar, necessita_retorno boolean, dt_retorno timestamptz, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, observacao varchar);
+      CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY DEFAULT gen_random_uuid(), id_propriedade uuid, id_bufalo uuid, id_usuario uuid, id_medicao uuid, dt_aplicacao timestamptz, dosagem numeric, unidade_medida varchar, doenca varchar, necessita_retorno boolean, dt_retorno timestamptz, created_at timestamptz, updated_at timestamptz, deleted_at timestamptz, observacao varchar);
       CREATE TABLE dadoszootecnicos (
         id_zootec uuid PRIMARY KEY DEFAULT gen_random_uuid(), id_bufalo uuid, id_usuario uuid, peso numeric,
         condicao_corporal numeric, cor_pelagem varchar, formato_chifre varchar, porte_corporal varchar, dt_registro timestamptz,
