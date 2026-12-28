@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { bufalo } from '../../../database/schema';
 
+import { limitarReferenciasRebanho } from '../../../core/database/referencias-rebanho';
+
 @Injectable()
 export class SyncBufalosRepository {
   constructor(
@@ -26,7 +28,7 @@ export class SyncBufalosRepository {
         conditions.push(gte(bufalo.updatedAt, updatedAt));
       }
 
-      return await this.databaseService.db.query.bufalo.findMany({
+      const animais = await this.databaseService.db.query.bufalo.findMany({
         where: and(...conditions),
         with: {
           raca: {
@@ -37,6 +39,7 @@ export class SyncBufalosRepository {
         },
         orderBy: [desc(bufalo.updatedAt), desc(bufalo.createdAt)],
       });
+      return await limitarReferenciasRebanho(this.databaseService.db, animais, idPropriedade);
     } catch (error) {
       this.logRepositoryError('findByPropriedade', error);
       throw new InternalServerErrorException('Erro ao buscar bufalos para sincronizacao.');

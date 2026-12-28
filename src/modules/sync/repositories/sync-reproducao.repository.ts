@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { dadosreproducao } from '../../../database/schema';
 
+import { vinculosDaCoberturaNaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncReproducaoRepository {
   constructor(
@@ -21,7 +23,7 @@ export class SyncReproducaoRepository {
 
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
-      const conditions = [eq(dadosreproducao.idPropriedade, idPropriedade)];
+      const conditions = [eq(dadosreproducao.idPropriedade, idPropriedade), vinculosDaCoberturaNaPropriedade(this.databaseService.db)];
       if (updatedAt) {
         conditions.push(gte(dadosreproducao.updatedAt, updatedAt));
       }

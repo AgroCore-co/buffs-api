@@ -123,12 +123,11 @@ Authorization: Bearer <access_token>
 ### Alertas e monitoramento
 - \`/alertas\` para criacao, listagem e tratamento.
 
-- Regras relevantes: idempotencia por evento de origem, verificacoes automaticas por nicho e classificacao assincrona via IA.
+- Regras relevantes: Confirmação compartilhada pela equipe da fazenda e regras de alerta implementadas no backend.
 
-### Data ingestion (ETL)
-- Base: \`/propriedades/:propriedadeId/data-ingestion\` e status em \`/data-ingestion/jobs/:jobId\`.
-
-- Regras relevantes: importacao aceita somente XLSX; limite de 50 MB por arquivo; rate limit de 10 importacoes por propriedade a cada 1 hora; limpeza de uploads temporarios as 01:00 para arquivos com mais de 24h.
+### Planilhas de búfalos
+- Importação em \`POST /propriedades/:propriedadeId/data-ingestion/bufalos\` e exportação em \`GET /propriedades/:propriedadeId/data-ingestion/bufalos/export\`.
+- Formato XLSX, até 50 MB por arquivo. O contador de importações é separado por propriedade.
 
 ### Dashboard
 \`/dashboard\` para indicadores consolidados de rebanho, lactacao, producao e reproducao.

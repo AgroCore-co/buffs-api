@@ -45,13 +45,19 @@ export class SyncLotesRepository {
               idGrupo: true,
               nomeGrupo: true,
               color: true,
+              idPropriedade: true,
             },
           },
         },
         orderBy: [desc(lote.updatedAt), desc(lote.createdAt)],
       });
 
-      return lotes.map((loteItem) => this.parseGeoMapa(loteItem));
+      return lotes.map(loteItem => {
+        const { grupo, ...registro } = loteItem;
+        if (Array.isArray(grupo) || grupo?.idPropriedade !== idPropriedade) return this.parseGeoMapa({ ...registro, idGrupo: null, grupo: null });
+        const { idPropriedade: _, ...grupoLocal } = grupo;
+        return this.parseGeoMapa({ ...registro, grupo: grupoLocal });
+      });
     } catch (error) {
       this.logRepositoryError('findByPropriedade', error);
       throw new InternalServerErrorException('Erro ao buscar lotes para sincronizacao.');

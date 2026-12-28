@@ -66,4 +66,20 @@ describe('planilha de búfalos', () => {
     expect(result.errors[0].message).toContain('idGrupo');
     expect(animais.create).not.toHaveBeenCalled();
   });
+
+  it('permite a linha seguinte quando a primeira tentativa com o mesmo brinco falha', async () => {
+    const workbook = new ExcelJS.Workbook();
+    const sheet = workbook.addWorksheet('Búfalos');
+    sheet.addRow(['nome', 'brinco', 'sexo']);
+    sheet.addRow(['Inválida', 'A1', 'X']);
+    sheet.addRow(['Válida', 'A1', 'F']);
+    const db = { db: { query: { bufalo: { findMany: jest.fn().mockResolvedValue([]) } } } };
+    const animais = { create: jest.fn().mockResolvedValue({}) };
+    const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
+    const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, { getUserId: async () => 'usuario' } as any);
+    const result = await service.importar('f47ac10b-58cc-4372-a567-0e02b2c3d479', {}, { buffer: Buffer.from(await workbook.xlsx.writeBuffer()) } as any);
+    expect(result.imported).toBe(1);
+    expect(result.errors.map(erro => erro.row)).toEqual([2]);
+    expect(animais.create).toHaveBeenCalledWith(expect.objectContaining({ nome: 'Válida', brinco: 'A1' }), {});
+  });
 });

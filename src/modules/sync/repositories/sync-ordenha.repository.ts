@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { dadoslactacao } from '../../../database/schema';
 
+import { vinculosDaOrdenhaNaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncOrdenhaRepository {
   constructor(
@@ -21,7 +23,7 @@ export class SyncOrdenhaRepository {
 
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
-      const conditions = [eq(dadoslactacao.idPropriedade, idPropriedade)];
+      const conditions = [eq(dadoslactacao.idPropriedade, idPropriedade), vinculosDaOrdenhaNaPropriedade(this.databaseService.db)];
       if (updatedAt) {
         conditions.push(gte(dadoslactacao.updatedAt, updatedAt));
       }

@@ -1,5 +1,5 @@
 import { Injectable } from '@nestjs/common';
-import { count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
+import { and, count, desc, eq, getTableColumns, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../../core/database/database.service';
 import {
   alertas,
@@ -13,6 +13,9 @@ import {
   medicacoes,
   raca,
 } from '../../../database/schema';
+
+import { animalDaPropriedade, medicacaoDaPropriedade, origemDoMaterialNaPropriedade, vinculosDaCoberturaNaPropriedade } from '../../../core/database/vinculos-propriedade';
+import { limitarReferenciasRebanho } from '../../../core/database/referencias-rebanho';
 
 export interface SyncQueryResult<T = Record<string, unknown>> {
   data: T[];
@@ -42,7 +45,7 @@ export class SyncRepository {
     ]);
 
     return {
-      data,
+      data: await limitarReferenciasRebanho(db, data, idPropriedade),
       total: Number(totalResult[0]?.count ?? 0),
       updatedAt: updatedAtResult[0]?.updatedAt ?? null,
     };
@@ -50,19 +53,20 @@ export class SyncRepository {
 
   async listLactacaoByPropriedade(idPropriedade: string, limit: number, offset: number): Promise<SyncQueryResult> {
     const db = this.databaseService.db;
+    const escopo = and(eq(ciclolactacao.idPropriedade, idPropriedade), animalDaPropriedade(db, ciclolactacao.idBufala, idPropriedade));
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
       db.query.ciclolactacao.findMany({
-        where: eq(ciclolactacao.idPropriedade, idPropriedade),
+        where: escopo,
         orderBy: [desc(ciclolactacao.updatedAt), desc(ciclolactacao.createdAt)],
         limit,
         offset,
       }),
-      db.select({ count: count() }).from(ciclolactacao).where(eq(ciclolactacao.idPropriedade, idPropriedade)),
+      db.select({ count: count() }).from(ciclolactacao).where(escopo),
       db
         .select({ updatedAt: sql<string | null>`MAX(${ciclolactacao.updatedAt})` })
         .from(ciclolactacao)
-        .where(eq(ciclolactacao.idPropriedade, idPropriedade)),
+        .where(escopo),
     ]);
 
     return {
@@ -177,6 +181,7 @@ export class SyncRepository {
 
   async listDadosSanitariosByPropriedade(idPropriedade: string, limit: number, offset: number): Promise<SyncQueryResult> {
     const db = this.databaseService.db;
+    const escopo = and(eq(bufalo.idPropriedade, idPropriedade), medicacaoDaPropriedade(db, dadossanitarios.idMedicao, idPropriedade));
     const sanitariosColumns = getTableColumns(dadossanitarios);
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
@@ -187,7 +192,7 @@ export class SyncRepository {
         })
         .from(dadossanitarios)
         .innerJoin(bufalo, eq(dadossanitarios.idBufalo, bufalo.idBufalo))
-        .where(eq(bufalo.idPropriedade, idPropriedade))
+        .where(escopo)
         .orderBy(desc(dadossanitarios.updatedAt), desc(dadossanitarios.createdAt))
         .limit(limit)
         .offset(offset),
@@ -195,12 +200,12 @@ export class SyncRepository {
         .select({ count: count() })
         .from(dadossanitarios)
         .innerJoin(bufalo, eq(dadossanitarios.idBufalo, bufalo.idBufalo))
-        .where(eq(bufalo.idPropriedade, idPropriedade)),
+        .where(escopo),
       db
         .select({ updatedAt: sql<string | null>`MAX(${dadossanitarios.updatedAt})` })
         .from(dadossanitarios)
         .innerJoin(bufalo, eq(dadossanitarios.idBufalo, bufalo.idBufalo))
-        .where(eq(bufalo.idPropriedade, idPropriedade)),
+        .where(escopo),
     ]);
 
     return {
@@ -212,19 +217,20 @@ export class SyncRepository {
 
   async listAlertasByPropriedade(idPropriedade: string, limit: number, offset: number): Promise<SyncQueryResult> {
     const db = this.databaseService.db;
+    const escopo = and(eq(alertas.idPropriedade, idPropriedade), animalDaPropriedade(db, alertas.animalId, idPropriedade));
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
       db.query.alertas.findMany({
-        where: eq(alertas.idPropriedade, idPropriedade),
+        where: escopo,
         orderBy: [desc(alertas.updatedAt), desc(alertas.dataAlerta)],
         limit,
         offset,
       }),
-      db.select({ count: count() }).from(alertas).where(eq(alertas.idPropriedade, idPropriedade)),
+      db.select({ count: count() }).from(alertas).where(escopo),
       db
         .select({ updatedAt: sql<string | null>`MAX(${alertas.updatedAt})` })
         .from(alertas)
-        .where(eq(alertas.idPropriedade, idPropriedade)),
+        .where(escopo),
     ]);
 
     return {
@@ -236,19 +242,20 @@ export class SyncRepository {
 
   async listCoberturasByPropriedade(idPropriedade: string, limit: number, offset: number): Promise<SyncQueryResult> {
     const db = this.databaseService.db;
+    const escopo = and(eq(dadosreproducao.idPropriedade, idPropriedade), vinculosDaCoberturaNaPropriedade(db));
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
       db.query.dadosreproducao.findMany({
-        where: eq(dadosreproducao.idPropriedade, idPropriedade),
+        where: escopo,
         orderBy: [desc(dadosreproducao.updatedAt), desc(dadosreproducao.dtEvento)],
         limit,
         offset,
       }),
-      db.select({ count: count() }).from(dadosreproducao).where(eq(dadosreproducao.idPropriedade, idPropriedade)),
+      db.select({ count: count() }).from(dadosreproducao).where(escopo),
       db
         .select({ updatedAt: sql<string | null>`MAX(${dadosreproducao.updatedAt})` })
         .from(dadosreproducao)
-        .where(eq(dadosreproducao.idPropriedade, idPropriedade)),
+        .where(escopo),
     ]);
 
     return {
@@ -260,19 +267,20 @@ export class SyncRepository {
 
   async listMaterialGeneticoByPropriedade(idPropriedade: string, limit: number, offset: number): Promise<SyncQueryResult> {
     const db = this.databaseService.db;
+    const escopo = and(eq(materialgenetico.idPropriedade, idPropriedade), origemDoMaterialNaPropriedade(db));
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
       db.query.materialgenetico.findMany({
-        where: eq(materialgenetico.idPropriedade, idPropriedade),
+        where: escopo,
         orderBy: [desc(materialgenetico.updatedAt), desc(materialgenetico.createdAt)],
         limit,
         offset,
       }),
-      db.select({ count: count() }).from(materialgenetico).where(eq(materialgenetico.idPropriedade, idPropriedade)),
+      db.select({ count: count() }).from(materialgenetico).where(escopo),
       db
         .select({ updatedAt: sql<string | null>`MAX(${materialgenetico.updatedAt})` })
         .from(materialgenetico)
-        .where(eq(materialgenetico.idPropriedade, idPropriedade)),
+        .where(escopo),
     ]);
 
     return {

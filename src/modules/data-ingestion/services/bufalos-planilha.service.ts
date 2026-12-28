@@ -6,6 +6,7 @@ import * as ExcelJS from 'exceljs';
 import { DatabaseService } from '../../../core/database/database.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { bufalo, grupo, materialgenetico } from '../../../database/schema';
+import { limitarReferenciasRebanho } from '../../../core/database/referencias-rebanho';
 import { BufaloService } from '../../rebanho/bufalo/bufalo.service';
 import { CreateBufaloDto } from '../../rebanho/bufalo/dto/create-bufalo.dto';
 import { DataIngestionValidator } from '../validators/data-ingestion.validator';
@@ -117,7 +118,6 @@ export class BufalosPlanilhaService {
         if (!brinco) throw new Error('Brinco é obrigatório.');
         const chave = brinco.toLocaleLowerCase();
         if (brincos.has(chave)) throw new BrincoDuplicadoError(brinco, ocorrencias.get(chave) ?? 2);
-        brincos.add(chave);
         const dto = plainToInstance(CreateBufaloDto, dados);
         const erros = await validate(dto);
         if (erros.length) throw new Error(erros.flatMap((e) => Object.values(e.constraints ?? {})).join('; '));
@@ -157,6 +157,7 @@ export class BufalosPlanilhaService {
         } catch {
           throw new Error('Não foi possível cadastrar o búfalo; confira os dados e referências.');
         }
+        brincos.add(chave);
         resultado.imported++;
       } catch (error) {
         resultado.skipped++;
@@ -177,7 +178,8 @@ export class BufalosPlanilhaService {
     const workbook = new ExcelJS.Workbook();
     const sheet = workbook.addWorksheet('Búfalos');
     sheet.addRow([...colunas]);
-    for (const animal of animais) {
+    const registros = await limitarReferenciasRebanho(this.database.db, animais, propriedadeId);
+    for (const animal of registros) {
       const registro = animal as unknown as Record<string, any>;
       sheet.addRow(colunas.map((c) => registro[propriedadesBanco[c] ?? c] ?? null));
     }

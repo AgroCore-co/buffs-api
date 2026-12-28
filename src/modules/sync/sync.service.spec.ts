@@ -202,6 +202,19 @@ describe('SyncService', () => {
     expect(repository.listBufalosByPropriedade).not.toHaveBeenCalled();
   });
 
+  it('revalida o mesmo usuário depois da revogação nas duas formas de sincronização', async () => {
+    repository.listBufalosByPropriedade.mockResolvedValue({ data: [], total: 0, updatedAt: null });
+    syncBufalosRepository.findByPropriedade.mockResolvedValue([]);
+    await service.syncBufalos(idPropriedade, user, {});
+    await service.getBufalos(idPropriedade, user, '2026-02-01');
+    authHelper.validatePropriedadeAccess.mockRejectedValue(new NotFoundException('Vínculo revogado'));
+
+    await expect(service.syncBufalos(idPropriedade, user, {})).rejects.toThrow(NotFoundException);
+    await expect(service.getBufalos(idPropriedade, user, '2026-02-01')).rejects.toThrow(NotFoundException);
+    expect(repository.listBufalosByPropriedade).toHaveBeenCalledTimes(1);
+    expect(syncBufalosRepository.findByPropriedade).toHaveBeenCalledTimes(1);
+  });
+
   it('rejeita updated_at inválido antes de consultar a sincronização', async () => {
     await expect(service.getBufalos(idPropriedade, user, 'não é uma data')).rejects.toMatchObject({ status: 400 });
     expect(syncBufalosRepository.findByPropriedade).not.toHaveBeenCalled();

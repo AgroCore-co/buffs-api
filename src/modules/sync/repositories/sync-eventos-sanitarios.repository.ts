@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { bufalo, dadossanitarios, medicacoes } from '../../../database/schema';
 
+import { medicacaoDaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncEventosSanitariosRepository {
   constructor(
@@ -22,7 +24,7 @@ export class SyncEventosSanitariosRepository {
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
       const columns = getTableColumns(dadossanitarios);
-      const conditions = [eq(bufalo.idPropriedade, idPropriedade)];
+      const conditions = [eq(bufalo.idPropriedade, idPropriedade), medicacaoDaPropriedade(this.databaseService.db, dadossanitarios.idMedicao, idPropriedade)];
       if (updatedAt) {
         conditions.push(gte(dadossanitarios.updatedAt, updatedAt));
       }

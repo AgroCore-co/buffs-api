@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { bufalo, ciclolactacao, raca } from '../../../database/schema';
 
+import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncCiclosLactacaoRepository {
   constructor(
@@ -22,7 +24,7 @@ export class SyncCiclosLactacaoRepository {
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
       const columns = getTableColumns(ciclolactacao);
-      const conditions = [eq(ciclolactacao.idPropriedade, idPropriedade)];
+      const conditions = [eq(ciclolactacao.idPropriedade, idPropriedade), animalDaPropriedade(this.databaseService.db, ciclolactacao.idBufala, idPropriedade)];
       if (updatedAt) {
         conditions.push(gte(ciclolactacao.updatedAt, updatedAt));
       }

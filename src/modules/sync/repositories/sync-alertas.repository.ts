@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { alertas } from '../../../database/schema';
 
+import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncAlertasRepository {
   constructor(
@@ -21,7 +23,7 @@ export class SyncAlertasRepository {
 
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
-      const conditions = [eq(alertas.idPropriedade, idPropriedade)];
+      const conditions = [eq(alertas.idPropriedade, idPropriedade), animalDaPropriedade(this.databaseService.db, alertas.animalId, idPropriedade)];
       if (updatedAt) {
         conditions.push(gte(alertas.updatedAt, updatedAt));
       }

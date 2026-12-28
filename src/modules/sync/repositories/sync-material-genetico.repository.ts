@@ -4,6 +4,8 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { materialgenetico } from '../../../database/schema';
 
+import { origemDoMaterialNaPropriedade } from '../../../core/database/vinculos-propriedade';
+
 @Injectable()
 export class SyncMaterialGeneticoRepository {
   constructor(
@@ -21,7 +23,7 @@ export class SyncMaterialGeneticoRepository {
 
   async findByPropriedade(idPropriedade: string, updatedAt?: string) {
     try {
-      const conditions = [eq(materialgenetico.idPropriedade, idPropriedade)];
+      const conditions = [eq(materialgenetico.idPropriedade, idPropriedade), origemDoMaterialNaPropriedade(this.databaseService.db)];
       if (updatedAt) {
         conditions.push(gte(materialgenetico.updatedAt, updatedAt));
       }
