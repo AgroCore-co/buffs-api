@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$(cd "$(dirname "$0")/../.." && pwd)"
+container="buffs-integridade-$$"
+cleanup() { docker stop "$container" >/dev/null 2>&1 || true; }
+trap cleanup EXIT
+docker run --rm --detach --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine >/dev/null
+for _ in $(seq 1 30); do
+  if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+  sleep 1
+done
+psql=(docker exec -i "$container" psql -X -v ON_ERROR_STOP=1 -U postgres)
+
+"${psql[@]}" <<'SQL'
+CREATE ROLE anon NOLOGIN;
+CREATE ROLE authenticated NOLOGIN;
+CREATE ROLE authenticator NOLOGIN;
+CREATE ROLE service_role NOLOGIN BYPASSRLS;
+CREATE ROLE legado NOLOGIN;
+GRANT legado TO authenticated;
+CREATE TABLE propriedade (id_propriedade uuid PRIMARY KEY);
+CREATE TABLE grupo (id_grupo uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE lote (id_lote uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid);
+CREATE TABLE industria (id_industria uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE medicacoes (id_medicacao uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE alimentacaodef (id_aliment_def uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE bufalo (
+  id_bufalo uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_pai uuid, id_mae uuid,
+  id_pai_semen uuid, id_mae_ovulo uuid, brinco text, deleted_at timestamptz
+);
+CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid, id_bufalo_origem uuid);
+CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid);
+CREATE TABLE alertas (id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid);
+CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid);
+CREATE TABLE movlote (id_movlote uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
+CREATE TABLE dadoslactacao (id_lact uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_ciclo_lactacao uuid);
+CREATE TABLE dadosreproducao (id_reproducao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_bufalo uuid, id_semen uuid, id_ovulo uuid);
+CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid, id_medicao uuid);
+CREATE TABLE alimregistro (id_registro uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_aliment_def uuid);
+CREATE TABLE estoqueleite (id_estoque uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE dadoszootecnicos (id_zootec uuid PRIMARY KEY);
+CREATE TABLE endereco (id_endereco uuid PRIMARY KEY);
+CREATE TABLE raca (id_raca uuid PRIMARY KEY);
+CREATE TABLE usuario (id_usuario uuid PRIMARY KEY);
+CREATE TABLE usuariopropriedade (id_usuario uuid, id_propriedade uuid, PRIMARY KEY(id_usuario, id_propriedade));
+CREATE TABLE etl_jobs (id uuid PRIMARY KEY);
+CREATE TABLE fora_da_lista (id uuid PRIMARY KEY);
+
+INSERT INTO grupo VALUES ('a0000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000001');
+INSERT INTO bufalo (id_bufalo, id_propriedade, id_grupo, brinco) VALUES
+  ('b0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001',' ABC-1 '),
+  ('b0000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002','a0000000-0000-4000-8000-000000000001','ABC-1');
+INSERT INTO medicacoes VALUES
+  ('c0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001'),
+  ('c0000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000002');
+INSERT INTO dadossanitarios VALUES
+  ('d0000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001');
+INSERT INTO ciclolactacao VALUES
+  ('e0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001');
+SQL
+
+"${psql[@]}" < "$root/drizzle/0005_integridade-vinculos-propriedade.sql"
+
+"${psql[@]}" <<'SQL'
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  animal_a uuid := 'b0000000-0000-4000-8000-000000000001';
+  animal_b uuid := 'b0000000-0000-4000-8000-000000000002';
+  med_a uuid := 'c0000000-0000-4000-8000-000000000001';
+  med_b uuid := 'c0000000-0000-4000-8000-000000000002';
+  ciclo_a uuid := 'e0000000-0000-4000-8000-000000000001';
+BEGIN
+  IF (SELECT id_propriedade FROM dadossanitarios WHERE id_bufalo = animal_a) IS DISTINCT FROM a
+    THEN RAISE EXCEPTION 'Migração não derivou o escopo sanitário antigo'; END IF;
+  IF (SELECT id_grupo FROM bufalo WHERE id_bufalo = animal_b) IS NULL
+    THEN RAISE EXCEPTION 'Migração alterou vínculo legado'; END IF;
+
+  INSERT INTO dadossanitarios VALUES (gen_random_uuid(), animal_a, med_a, b);
+  IF EXISTS (SELECT FROM dadossanitarios WHERE id_bufalo = animal_a AND id_propriedade IS DISTINCT FROM a)
+    THEN RAISE EXCEPTION 'Escopo sanitário recebido sobrepôs o escopo do animal'; END IF;
+
+  BEGIN
+    INSERT INTO dadossanitarios VALUES (gen_random_uuid(), animal_a, med_b, b);
+    RAISE EXCEPTION 'Medicação de outra propriedade aceita';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE medicacoes SET id_propriedade = b WHERE id_medicacao = med_a;
+    RAISE EXCEPTION 'Transferência de medicação em uso aceita';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO dadosreproducao (id_reproducao,id_propriedade,id_bufala,id_bufalo) VALUES (gen_random_uuid(),a,animal_a,animal_b);
+    RAISE EXCEPTION 'Cobertura de duas propriedades aceita';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO dadoslactacao VALUES (gen_random_uuid(),b,animal_b,ciclo_a);
+    RAISE EXCEPTION 'Ciclo de outra propriedade aceito';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO dadoslactacao VALUES (gen_random_uuid(),a,null,ciclo_a);
+    RAISE EXCEPTION 'Ciclo sem animal aceito';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO alertas VALUES (gen_random_uuid(),null,animal_a);
+    RAISE EXCEPTION 'Alerta sem propriedade aceito';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+END
+$$;
+GRANT SELECT ON public.bufalo TO legado;
+ALTER TABLE public.bufalo DISABLE ROW LEVEL SECURITY;
+SQL
+
+if "${psql[@]}" < "$root/drizzle/0006_papel-restrito-api.sql" >/dev/null 2>&1; then
+  echo 'A migração deveria recusar privilégios herdados.' >&2
+  exit 1
+fi
+
+"${psql[@]}" <<'SQL'
+DO $$ BEGIN
+  IF to_regrole('buffs_api') IS NOT NULL OR (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.bufalo'::regclass) THEN
+    RAISE EXCEPTION 'A migração de permissões não foi revertida';
+  END IF;
+END $$;
+REVOKE SELECT ON public.bufalo FROM legado;
+GRANT SELECT ON public.bufalo TO PUBLIC, authenticated;
+GRANT SELECT ON public.bufalo TO service_role;
+SQL
+"${psql[@]}" < "$root/drizzle/0006_papel-restrito-api.sql"
+
+"${psql[@]}" <<'SQL'
+CREATE ROLE login_api_teste LOGIN INHERIT;
+GRANT buffs_api TO login_api_teste;
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$ BEGIN
+  IF NOT row_security_active('public.bufalo') OR (SELECT count(*) FROM public.bufalo) <> 2 THEN
+    RAISE EXCEPTION 'A API não conseguiu operar sob RLS com seu papel próprio';
+  END IF;
+  BEGIN
+    PERFORM * FROM public.etl_jobs;
+    RAISE EXCEPTION 'A API tem acesso ao ETL legado';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    TRUNCATE public.bufalo;
+    RAISE EXCEPTION 'A API recebeu TRUNCATE';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM * FROM public.fora_da_lista;
+    RAISE EXCEPTION 'A API recebeu privilégios em tabela fora da lista';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    DELETE FROM public.propriedade;
+    RAISE EXCEPTION 'A API recebeu DELETE em entidade de negócio';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    CREATE TABLE public.proibida (id integer);
+    RAISE EXCEPTION 'A API recebeu CREATE no esquema';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+INSERT INTO usuariopropriedade VALUES (gen_random_uuid(), '00000000-0000-4000-8000-000000000001');
+DELETE FROM usuariopropriedade;
+UPDATE bufalo SET brinco = brinco;
+INSERT INTO dadossanitarios VALUES (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001',null);
+RESET SESSION AUTHORIZATION;
+
+SET ROLE authenticated;
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM public.bufalo;
+    RAISE EXCEPTION 'A Data API autenticada recebeu acesso';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+SET ROLE anon;
+DO $$ BEGIN
+  BEGIN
+    INSERT INTO public.bufalo (id_bufalo, id_propriedade) VALUES (gen_random_uuid(), gen_random_uuid());
+    RAISE EXCEPTION 'O papel anon recebeu acesso de escrita';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+SET ROLE service_role;
+SELECT count(*) FROM public.bufalo;
+RESET ROLE;
+SQL
+
+auditoria="$("${psql[@]}" < "$root/docs/seguranca/sql/auditar-integridade-postgres.sql" 2>&1)"
+if [[ "$auditoria" != *"fk_escopo_bufalo_grupo"* ]]; then
+  echo 'O diagnóstico deveria indicar o vínculo legado entre búfalo e grupo.' >&2
+  exit 1
+fi
+"${psql[@]}" < "$root/docs/seguranca/sql/auditar-permissoes-postgres.sql" >/dev/null
+
+if "${psql[@]}" < "$root/drizzle/0007_validar-integridade-propriedade.sql" >/dev/null 2>&1; then
+  echo 'A validação deveria identificar o vínculo legado.' >&2
+  exit 1
+fi
+"${psql[@]}" <<'SQL'
+UPDATE bufalo SET id_grupo = NULL WHERE id_bufalo = 'b0000000-0000-4000-8000-000000000002';
+INSERT INTO bufalo (id_bufalo, id_propriedade, brinco) VALUES (gen_random_uuid(), '00000000-0000-4000-8000-000000000001', 'abc-1');
+SQL
+
+if "${psql[@]}" < "$root/drizzle/0007_validar-integridade-propriedade.sql" >/dev/null 2>&1; then
+  echo 'A validação deveria identificar brincos normalizados duplicados.' >&2
+  exit 1
+fi
+"${psql[@]}" <<'SQL'
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE starts_with(conname,'fk_escopo_') AND convalidated) THEN
+    RAISE EXCEPTION 'Validação parcial não foi revertida';
+  END IF;
+END $$;
+UPDATE bufalo SET deleted_at = now() WHERE brinco = 'abc-1';
+SQL
+"${psql[@]}" < "$root/drizzle/0007_validar-integridade-propriedade.sql"
+"${psql[@]}" <<'SQL'
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM pg_constraint WHERE starts_with(conname,'fk_escopo_') AND NOT convalidated) THEN
+    RAISE EXCEPTION 'Restaram restrições sem validação';
+  END IF;
+  BEGIN
+    INSERT INTO bufalo (id_bufalo, id_propriedade, brinco) VALUES (gen_random_uuid(), '00000000-0000-4000-8000-000000000001', 'abc-1');
+    RAISE EXCEPTION 'Brinco duplicado aceito na mesma propriedade';
+  EXCEPTION WHEN unique_violation THEN NULL;
+  END;
+END $$;
+SQL
+echo 'Regressões de integridade, RLS e privilégios aprovadas.'

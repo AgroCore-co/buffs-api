@@ -70,12 +70,9 @@ export class PropriedadeRepositoryDrizzle {
    */
   async buscarPropriedadesComoFuncionario(userId: string) {
     try {
-      return await this.databaseService.db.query.usuariopropriedade.findMany({
-        where: eq(usuariopropriedade.idUsuario, userId),
-        with: {
-          propriedade: true,
-        },
-      });
+      return await this.databaseService.db.select({ propriedade }).from(usuariopropriedade)
+        .innerJoin(propriedade, eq(propriedade.idPropriedade, usuariopropriedade.idPropriedade))
+        .where(and(eq(usuariopropriedade.idUsuario, userId), isNull(propriedade.deletedAt)));
     } catch (error) {
       this.logger.logError(error, {
         repository: 'PropriedadeRepositoryDrizzle',
@@ -182,7 +179,10 @@ export class PropriedadeRepositoryDrizzle {
    */
   async remover(id: string) {
     try {
-      await this.databaseService.db.delete(propriedade).where(eq(propriedade.idPropriedade, id));
+      const agora = new Date().toISOString();
+      await this.databaseService.db.update(propriedade)
+        .set({ deletedAt: agora, updatedAt: agora })
+        .where(and(eq(propriedade.idPropriedade, id), isNull(propriedade.deletedAt)));
     } catch (error) {
       this.logger.logError(error, {
         repository: 'PropriedadeRepositoryDrizzle',
