@@ -239,3 +239,75 @@ DO $$ BEGIN
 END $$;
 SQL
 echo 'Regressões de integridade, RLS e privilégios aprovadas.'
+
+# Exercita a correção legada em outro banco antes das restrições.
+"${psql[@]}" -c 'CREATE DATABASE saneamento'
+saneamento=("${psql[@]}" -d saneamento)
+"${saneamento[@]}" <<'SQL'
+CREATE TABLE grupo (id_grupo uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE bufalo (
+  id_bufalo uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, brinco varchar(10),
+  brinco_original varchar(10), deleted_at timestamptz, updated_at timestamptz, created_at timestamptz
+);
+CREATE TABLE industria (id_industria uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid, updated_at timestamptz);
+CREATE TABLE medicacoes (id_medicacao uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid REFERENCES bufalo, id_medicao uuid, updated_at timestamptz);
+CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid);
+CREATE TABLE dadosreproducao (id_reproducao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid REFERENCES bufalo,
+  id_bufalo uuid, id_semen uuid, id_ovulo uuid, updated_at timestamptz);
+CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_bufala uuid REFERENCES bufalo, id_propriedade uuid, updated_at timestamptz);
+INSERT INTO grupo VALUES ('a0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+INSERT INTO bufalo (id_bufalo,id_propriedade,id_grupo,brinco,created_at) VALUES
+  ('b0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','a0000000-0000-4000-8000-000000000001',' BR-001 ','2020-01-01'),
+  ('b0000000-0000-4000-8000-000000000002','00000000-0000-4000-8000-000000000001',null,'br-001','2021-01-01'),
+  ('b0000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000001',null,'LEG0000001','2020-01-01'),
+  ('b0000000-0000-4000-8000-000000000004',null,null,'ORFAO','2020-01-01');
+INSERT INTO dadosreproducao (id_reproducao,id_bufala) VALUES (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001');
+INSERT INTO ciclolactacao (id_ciclo_lactacao) VALUES (gen_random_uuid());
+INSERT INTO industria VALUES ('c0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+INSERT INTO coleta (id_coleta,id_propriedade,id_industria) VALUES (gen_random_uuid(),'00000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001');
+INSERT INTO medicacoes VALUES ('d0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000002');
+INSERT INTO dadossanitarios (id_sanit,id_bufalo,id_medicao) VALUES (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001','d0000000-0000-4000-8000-000000000001');
+SQL
+"${saneamento[@]}" -1 < "$root/drizzle/operacoes/sanear-legado-fase1.sql"
+"${saneamento[@]}" <<'SQL'
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM buffs_migracao.fase1_antes) <> 7 THEN RAISE EXCEPTION 'Arquivo não contém todas as correções'; END IF;
+  IF EXISTS (SELECT FROM bufalo WHERE id_propriedade IS NULL)
+    OR EXISTS (SELECT FROM ciclolactacao WHERE id_propriedade IS NULL)
+    OR EXISTS (SELECT FROM dadosreproducao WHERE id_propriedade IS NULL) THEN
+    RAISE EXCEPTION 'Persistiram dados sem propriedade';
+  END IF;
+  IF (SELECT count(*) FROM bufalo) <> 3 OR NOT EXISTS (
+    SELECT FROM bufalo WHERE brinco='LEG0000002' AND brinco_original='br-001'
+  ) OR NOT EXISTS (SELECT FROM bufalo WHERE brinco=' BR-001 ') THEN
+    RAISE EXCEPTION 'A correção do brinco não preservou os animais ou reutilizou código';
+  END IF;
+  IF EXISTS (SELECT FROM bufalo WHERE id_grupo IS NOT NULL)
+    OR EXISTS (SELECT FROM coleta WHERE id_industria IS NOT NULL)
+    OR EXISTS (SELECT FROM dadossanitarios WHERE id_medicao IS NOT NULL) THEN
+    RAISE EXCEPTION 'Vínculo cruzado não removido';
+  END IF;
+  IF has_schema_privilege('authenticated','buffs_migracao','USAGE')
+    OR has_table_privilege('buffs_api','buffs_migracao.fase1_antes','SELECT') THEN
+    RAISE EXCEPTION 'Arquivo acessível à aplicação ou à Data API';
+  END IF;
+END
+$$;
+INSERT INTO bufalo (id_bufalo,brinco) VALUES ('b0000000-0000-4000-8000-000000000005','REFERENCIA');
+INSERT INTO dadossanitarios (id_sanit,id_bufalo) VALUES (gen_random_uuid(),'b0000000-0000-4000-8000-000000000005');
+SQL
+
+if "${saneamento[@]}" -1 < "$root/drizzle/operacoes/sanear-legado-fase1.sql" >/dev/null 2>&1; then
+  echo 'Um registro ainda referenciado não deveria ser arquivado.' >&2
+  exit 1
+fi
+"${saneamento[@]}" <<'SQL'
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT FROM bufalo WHERE brinco='REFERENCIA') OR (SELECT count(*) FROM buffs_migracao.fase1_antes) <> 7
+  THEN RAISE EXCEPTION 'A tentativa malsucedida alterou o histórico'; END IF;
+END $$;
+SQL
+echo 'Regressões de saneamento e preservação dos registros aprovadas.'
