@@ -1,7 +1,5 @@
 import { BadRequestException } from '@nestjs/common';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { DatabaseService } from '../../../core/database/database.service';
-import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { DadosZootecnicosRepositoryDrizzle } from './repositories';
 import { DadosZootecnicosService } from './dados-zootecnicos.service';
@@ -18,16 +16,16 @@ describe('DadosZootecnicosService', () => {
       restore: jest.fn(),
     } as unknown as jest.Mocked<DadosZootecnicosRepositoryDrizzle>;
 
-    const logger = {} as LoggerService;
-    const databaseService = {} as DatabaseService;
 
     authHelper = {
       validatePropriedadeAccess: jest.fn(),
+      getUserId: jest.fn().mockImplementation(async () => 'user-1'),
+      getPropriedadesDoUsuario: jest.fn().mockImplementation(async () => ['prop-1']),
     } as unknown as jest.Mocked<AuthHelperService>;
 
     authHelper.validatePropriedadeAccess.mockResolvedValue();
 
-    service = new DadosZootecnicosService(repository, logger, databaseService, authHelper);
+    service = new DadosZootecnicosService(repository, authHelper);
   });
 
   it('deve validar ownership ao listar por propriedade', async () => {
@@ -42,15 +40,15 @@ describe('DadosZootecnicosService', () => {
     repository.findByIdIncludingDeleted.mockResolvedValue({ idZootec: 'z1', deletedAt: '2026-04-14T10:00:00.000Z' } as any);
     repository.restore.mockResolvedValue({ idZootec: 'z1', deletedAt: null } as any);
 
-    const result = await service.restore('z1');
+    const result = await service.restore('z1', 'auth-1');
 
-    expect(repository.restore).toHaveBeenCalledWith('z1');
+    expect(repository.restore).toHaveBeenCalledWith('z1', ['prop-1']);
     expect(result).toMatchObject({ message: 'Registro restaurado com sucesso' });
   });
 
   it('deve bloquear restore quando registro nao esta removido', async () => {
     repository.findByIdIncludingDeleted.mockResolvedValue({ idZootec: 'z1', deletedAt: null } as any);
 
-    await expect(service.restore('z1')).rejects.toThrow(BadRequestException);
+    await expect(service.restore('z1', 'auth-1')).rejects.toThrow(BadRequestException);
   });
 });

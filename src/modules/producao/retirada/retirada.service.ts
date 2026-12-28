@@ -19,6 +19,9 @@ export class RetiradaService implements ISoftDelete {
   async create(dto: CreateRetiradaDto, user: any) {
     const id_funcionario = await this.authHelper.getUserId(user);
     await this.authHelper.validatePropriedadeAccess(id_funcionario, dto.idPropriedade);
+    if (!await this.repository.industriaNaPropriedade(dto.idIndustria, dto.idPropriedade)) {
+      throw new BadRequestException('Indústria indisponível para a propriedade da coleta.');
+    }
 
     this.logger.log('Iniciando criação de coleta', {
       module: 'RetiradaService',
@@ -191,9 +194,8 @@ export class RetiradaService implements ISoftDelete {
       }
 
       const idUsuario = await this.authHelper.getUserId(user);
-      if (data.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
-      }
+      if (!data.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
 
       this.logger.log('Coleta encontrada com sucesso', {
         module: 'ColetaService',
@@ -233,7 +235,16 @@ export class RetiradaService implements ISoftDelete {
       coletaId: id_coleta,
     });
 
-    await this.findOne(id_coleta, user);
+    const atual = await this.findOne(id_coleta, user);
+    if (dto.idPropriedade !== undefined && dto.idPropriedade !== atual.id_propriedade) {
+      throw new BadRequestException('A propriedade da coleta não pode ser alterada.');
+    }
+
+    const idIndustria = dto.idIndustria === undefined ? atual.id_industria : dto.idIndustria;
+    if ((dto.idIndustria !== undefined || idIndustria) &&
+      (!idIndustria || !await this.repository.industriaNaPropriedade(idIndustria, atual.id_propriedade))) {
+      throw new BadRequestException('Indústria indisponível para a propriedade da coleta.');
+    }
 
     try {
       const data = await this.repository.atualizar(id_coleta, dto);
@@ -338,9 +349,8 @@ export class RetiradaService implements ISoftDelete {
         throw new NotFoundException(`Coleta com ID ${id} não encontrada`);
       }
 
-      if (coletaExistente.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, coletaExistente.idPropriedade);
-      }
+      if (!coletaExistente.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, coletaExistente.idPropriedade);
 
       if (!coletaExistente.deletedAt) {
         throw new BadRequestException('Esta coleta não está removida');

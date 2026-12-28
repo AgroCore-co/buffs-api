@@ -29,11 +29,13 @@ describe('Sincronização incremental de exclusões e restaurações', () => {
     '%s atualiza o cursor ao remover e restaurar', async (_nome, Repository, remove, restore) => {
     const result = Object.assign(Promise.resolve([{}]), { returning: jest.fn().mockResolvedValue([{}]) });
     const set = jest.fn().mockReturnValue({ where: jest.fn().mockReturnValue(result) });
-    const db = { update: jest.fn().mockReturnValue({ set }) };
+    const select = () => ({ from: () => ({ where: () => ({}) }) });
+    const db = { select, update: jest.fn().mockReturnValue({ set }) };
     const repo: any = new (Repository as any)({ db });
     for (const method of [remove, restore]) {
       if (!method) continue;
-      await repo[method]('11111111-1111-4111-8111-111111111111');
+      const escopo = Repository === DadosZootecnicosRepositoryDrizzle ? [['fazenda']] : [];
+      await repo[method]('11111111-1111-4111-8111-111111111111', ...escopo);
       expect(set).toHaveBeenLastCalledWith(expect.objectContaining({ updatedAt: expect.anything() }));
     }
     },
@@ -46,8 +48,10 @@ describe('Sincronização incremental de exclusões e restaurações', () => {
     ['material genético', MaterialGeneticoRepositoryDrizzle, 'updateFromDto'],
   ])('atualiza o cursor ao editar %s', async (_nome, Repository, method) => {
     const set = jest.fn().mockReturnValue({ where: () => ({ returning: async () => [{}] }) });
-    const repo: any = new (Repository as any)({ db: { update: () => ({ set }) } });
-    await repo[method as string]('id', {});
+    const select = () => ({ from: () => ({ where: () => ({}) }) });
+    const repo: any = new (Repository as any)({ db: { select, update: () => ({ set }) } });
+    const escopo = Repository === DadosZootecnicosRepositoryDrizzle ? [['fazenda']] : [];
+    await repo[method as string]('id', {}, ...escopo);
     expect(set).toHaveBeenCalledWith(expect.objectContaining({ updatedAt: expect.anything() }));
   });
 });

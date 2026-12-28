@@ -194,8 +194,6 @@ export class LactacaoRepositoryDrizzle {
       updatedAt: sql`now()`,
     };
 
-    if (data.idBufala !== undefined) updateData.idBufala = data.idBufala;
-    if (data.idPropriedade !== undefined) updateData.idPropriedade = data.idPropriedade;
     if (data.dtParto !== undefined) updateData.dtParto = data.dtParto;
     if (data.padraoDias !== undefined) updateData.padraoDias = data.padraoDias;
     if (data.dt_secagem_prevista !== undefined) updateData.dtSecagemPrevista = data.dt_secagem_prevista;

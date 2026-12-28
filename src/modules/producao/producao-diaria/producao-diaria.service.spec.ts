@@ -86,4 +86,10 @@ describe('ProducaoDiariaService', () => {
     await expect(service.findByPropriedade(dto.idPropriedade, { page: 1, limit: 10 }, { email: 'x@test.com' })).rejects.toThrow(NotFoundException);
     expect(repository.listarPorPropriedade).not.toHaveBeenCalled();
   });
+
+  it('impede transferir estoque mesmo quando o usuário tem acesso às duas propriedades', async () => {
+    repository.buscarPorId.mockResolvedValue({ idPropriedade: dto.idPropriedade } as any);
+    await expect(service.update('estoque', { idPropriedade: 'outra' }, { sub: 'auth' })).rejects.toThrow(BadRequestException);
+    expect(repository.atualizar).not.toHaveBeenCalled();
+  });
 });

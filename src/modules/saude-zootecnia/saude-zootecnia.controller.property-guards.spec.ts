@@ -23,7 +23,7 @@ class TestSupabaseAuthGuard implements CanActivate {
     }
 
     const req = context.switchToHttp().getRequest();
-    req.user = { email: 'propriedade@example.com' };
+    req.user = { email: 'propriedade@example.com', sub: 'auth-123' };
     return true;
   }
 }
@@ -143,7 +143,7 @@ describe('Saude Zootecnia Controllers - rotas por propriedade', () => {
   it('deve aplicar guards e resolver ownership em dados-sanitarios por propriedade', async () => {
     await request(app.getHttpServer()).get(`/dados-sanitarios/propriedade/${idPropriedade}`).query({ page: 1, limit: 10 }).expect(200);
 
-    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com' });
+    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com', sub: 'auth-123' });
     expect(dadosSanitariosServiceMock.findByPropriedade).toHaveBeenCalledWith(
       idPropriedade,
       expect.objectContaining({ page: 1, limit: 10 }),
@@ -154,25 +154,25 @@ describe('Saude Zootecnia Controllers - rotas por propriedade', () => {
   it('deve aplicar guards e ownership em frequencia de doencas por propriedade', async () => {
     await request(app.getHttpServer()).get(`/dados-sanitarios/propriedade/${idPropriedade}/frequencia-doencas`).expect(200);
 
-    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com' });
+    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com', sub: 'auth-123' });
     expect(dadosSanitariosServiceMock.getFrequenciaDoencas).toHaveBeenCalledWith(idPropriedade, false, 0.8, 'user-123');
   });
 
   it('deve aplicar guards e ownership em dados-zootecnicos por propriedade', async () => {
     await request(app.getHttpServer()).get(`/dados-zootecnicos/propriedade/${idPropriedade}`).query({ page: 1, limit: 10 }).expect(200);
 
-    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com' });
+    expect(authHelperServiceMock.getUserId).not.toHaveBeenCalled();
     expect(dadosZootecnicosServiceMock.findAllByPropriedade).toHaveBeenCalledWith(
       idPropriedade,
       expect.objectContaining({ page: 1, limit: 10 }),
-      'user-123',
+      'auth-123',
     );
   });
 
   it('deve aplicar guards e ownership em medicamentos por propriedade', async () => {
     await request(app.getHttpServer()).get(`/medicamentos/propriedade/${idPropriedade}`).expect(200);
 
-    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com' });
+    expect(authHelperServiceMock.getUserId).toHaveBeenCalledWith({ email: 'propriedade@example.com', sub: 'auth-123' });
     expect(medicamentosServiceMock.findByPropriedade).toHaveBeenCalledWith(idPropriedade, 'user-123');
   });
 

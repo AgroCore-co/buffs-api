@@ -12,6 +12,14 @@ import { CreateRetiradaDto, UpdateRetiradaDto } from '../dto';
 export class RetiradaRepositoryDrizzle {
   constructor(private readonly databaseService: DatabaseService) {}
 
+  async industriaNaPropriedade(idIndustria: string, idPropriedade: string | null) {
+    if (!idPropriedade) return false;
+    const [registro] = await this.databaseService.db.select({ id: industria.idIndustria }).from(industria)
+      .where(and(eq(industria.idIndustria, idIndustria), eq(industria.idPropriedade, idPropriedade), isNull(industria.deletedAt)))
+      .limit(1);
+    return Boolean(registro);
+  }
+
   /**
    * Cria nova coleta de leite
    * @throws {BadRequestException} Se FK não existir (funcionário, indústria ou propriedade)
@@ -140,7 +148,6 @@ export class RetiradaRepositoryDrizzle {
     };
 
     if (updateDto.idIndustria !== undefined) data.idIndustria = updateDto.idIndustria;
-    if (updateDto.idPropriedade !== undefined) data.idPropriedade = updateDto.idPropriedade;
     if (updateDto.resultadoTeste !== undefined) data.resultadoTeste = updateDto.resultadoTeste;
     if (updateDto.observacao !== undefined) data.observacao = updateDto.observacao;
     if (updateDto.quantidade !== undefined) data.quantidade = String(updateDto.quantidade);

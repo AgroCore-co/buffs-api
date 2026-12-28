@@ -24,6 +24,7 @@ describe('RetiradaService', () => {
   beforeEach(() => {
     repository = {
       criar: jest.fn(),
+      industriaNaPropriedade: jest.fn(),
       listarTodas: jest.fn(),
       listarPorPropriedade: jest.fn(),
       obterEstatisticasPorPropriedade: jest.fn(),
@@ -47,6 +48,7 @@ describe('RetiradaService', () => {
       getUserPropriedades: jest.fn(),
     } as unknown as jest.Mocked<AuthHelperService>;
 
+    repository.industriaNaPropriedade.mockResolvedValue(true);
     service = new RetiradaService(repository, logger, authHelper);
 
     authHelper.getUserId.mockResolvedValue('user-1');
@@ -96,5 +98,14 @@ describe('RetiradaService', () => {
     expect(authHelper.getUserPropriedades).toHaveBeenCalledWith('user-1');
     expect(repository.listarComDeletadosPorPropriedades).toHaveBeenCalledWith(['123e4567-e89b-42d3-a456-426614174002']);
     expect(result[0]).toMatchObject({ id_coleta: 'coleta-1' });
+  });
+
+  it('impede transferir a coleta e associar indústria de outra propriedade', async () => {
+    repository.buscarPorId.mockResolvedValue({ idPropriedade: dto.idPropriedade, idIndustria: dto.idIndustria } as any);
+    await expect(service.update('coleta', { idPropriedade: 'outra' }, { sub: 'auth' })).rejects.toThrow(BadRequestException);
+    repository.industriaNaPropriedade.mockResolvedValue(false);
+    await expect(service.update('coleta', { idIndustria: 'industria-alheia' }, { sub: 'auth' })).rejects.toThrow(BadRequestException);
+    expect(repository.industriaNaPropriedade).toHaveBeenCalledWith('industria-alheia', dto.idPropriedade);
+    expect(repository.atualizar).not.toHaveBeenCalled();
   });
 });

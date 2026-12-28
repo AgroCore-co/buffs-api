@@ -222,7 +222,6 @@ export class OrdenhaRepositoryDrizzle {
 
     if (updateDto.idBufala !== undefined) data.idBufala = updateDto.idBufala;
     if (updateDto.idCicloLactacao !== undefined) data.idCicloLactacao = updateDto.idCicloLactacao;
-    if (updateDto.idPropriedade !== undefined) data.idPropriedade = updateDto.idPropriedade;
     if (updateDto.qtOrdenha !== undefined) data.qtOrdenha = String(updateDto.qtOrdenha);
     if (updateDto.periodo !== undefined) data.periodo = updateDto.periodo;
     if (updateDto.ocorrencia !== undefined) data.ocorrencia = updateDto.ocorrencia;

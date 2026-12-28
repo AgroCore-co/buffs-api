@@ -161,9 +161,8 @@ export class ProducaoDiariaService implements ISoftDelete {
       }
 
       const idUsuario = await this.authHelper.getUserId(user);
-      if (data.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
-      }
+      if (!data.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
 
       this.logger.log('Registro de estoque encontrado com sucesso', {
         module: 'ProducaoDiariaService',
@@ -201,7 +200,10 @@ export class ProducaoDiariaService implements ISoftDelete {
       estoqueId: id_estoque,
     });
 
-    await this.findOne(id_estoque, user);
+    const atual = await this.findOne(id_estoque, user);
+    if (dto.idPropriedade !== undefined && dto.idPropriedade !== atual.id_propriedade) {
+      throw new BadRequestException('A propriedade do estoque não pode ser alterada.');
+    }
 
     try {
       const data = await this.repository.atualizar(id_estoque, dto);
@@ -302,9 +304,8 @@ export class ProducaoDiariaService implements ISoftDelete {
         throw new NotFoundException(`Registro de estoque com ID ${id} não encontrado`);
       }
 
-      if (estoqueExistente.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, estoqueExistente.idPropriedade);
-      }
+      if (!estoqueExistente.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, estoqueExistente.idPropriedade);
 
       if (!estoqueExistente.deletedAt) {
         throw new BadRequestException('Este registro não está removido');

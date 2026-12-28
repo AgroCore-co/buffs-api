@@ -1,6 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { DatabaseService } from '../../../core/database/database.service';
-import { LoggerService } from '../../../core/logger/logger.service';
+import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { VacinacaoRepositoryDrizzle } from './repositories';
 import { VacinacaoService } from './vacinacao.service';
 
@@ -11,15 +10,14 @@ describe('VacinacaoService', () => {
   beforeEach(() => {
     repository = {
       findByBufalo: jest.fn(),
-      findVacinasByBufalo: jest.fn(),
+      findAnimal: jest.fn(),
       findByIdIncludingDeleted: jest.fn(),
       restore: jest.fn(),
     } as unknown as jest.Mocked<VacinacaoRepositoryDrizzle>;
 
-    const logger = {} as LoggerService;
-    const databaseService = {} as DatabaseService;
-
-    service = new VacinacaoService(repository, logger, databaseService);
+    const auth = { getPropriedadesDoUsuario: jest.fn().mockImplementation(async () => ['prop-1']) } as unknown as AuthHelperService;
+    repository.findAnimal.mockResolvedValue({ idBufalo: 'buf-1', idPropriedade: 'prop-1' });
+    service = new VacinacaoService(repository, auth);
   });
 
   it('deve paginar listagem de vacinação por búfalo', async () => {
@@ -28,9 +26,9 @@ describe('VacinacaoService', () => {
       total: 11,
     } as any);
 
-    const result = await service.findAllByBufalo('buf-1', { page: 2, limit: 5 });
+    const result = await service.findAllByBufalo('buf-1', { page: 2, limit: 5 }, 'auth-1');
 
-    expect(repository.findByBufalo).toHaveBeenCalledWith('buf-1', 5, 5);
+    expect(repository.findByBufalo).toHaveBeenCalledWith('buf-1', 5, 5, ['prop-1']);
     expect(result.meta).toMatchObject({
       page: 2,
       limit: 5,
@@ -40,14 +38,14 @@ describe('VacinacaoService', () => {
   });
 
   it('deve paginar listagem de vacinas específicas por búfalo', async () => {
-    repository.findVacinasByBufalo.mockResolvedValue({
+    repository.findByBufalo.mockResolvedValue({
       data: [{ idSanit: 'v2' }],
       total: 3,
     } as any);
 
-    const result = await service.findVacinasByBufaloId('buf-1', { page: 1, limit: 2 });
+    const result = await service.findVacinasByBufaloId('buf-1', { page: 1, limit: 2 }, 'auth-1');
 
-    expect(repository.findVacinasByBufalo).toHaveBeenCalledWith('buf-1', 2, 0);
+    expect(repository.findByBufalo).toHaveBeenCalledWith('buf-1', 2, 0, ['prop-1']);
     expect(result.meta).toMatchObject({
       page: 1,
       limit: 2,
@@ -62,9 +60,9 @@ describe('VacinacaoService', () => {
     } as any);
     repository.restore.mockResolvedValue({ idSanit: 'v3', deletedAt: null } as any);
 
-    await service.restore('v3');
+    await service.restore('v3', 'auth-1');
 
-    expect(repository.findByIdIncludingDeleted).toHaveBeenCalledWith('v3');
-    expect(repository.restore).toHaveBeenCalledWith('v3');
+    expect(repository.findByIdIncludingDeleted).toHaveBeenCalledWith('v3', ['prop-1']);
+    expect(repository.restore).toHaveBeenCalledWith('v3', ['prop-1']);
   });
 });

@@ -80,7 +80,6 @@ export class ProducaoDiariaRepositoryDrizzle {
       updatedAt: sql`now()`,
     };
 
-    if (updateDto.idPropriedade !== undefined) data.idPropriedade = updateDto.idPropriedade;
     if (updateDto.quantidade !== undefined) data.quantidade = String(updateDto.quantidade);
     if (updateDto.dtRegistro !== undefined) data.dtRegistro = updateDto.dtRegistro;
     if (updateDto.observacao !== undefined) data.observacao = updateDto.observacao;

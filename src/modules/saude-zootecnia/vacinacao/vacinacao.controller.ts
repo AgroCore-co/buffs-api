@@ -29,8 +29,8 @@ export class VacinacaoController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista retornada com sucesso.' })
-  findAllByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto) {
-    return this.service.findAllByBufalo(id_bufalo, paginationDto);
+  findAllByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto, @User('sub') authId: string) {
+    return this.service.findAllByBufalo(id_bufalo, paginationDto, authId);
   }
 
   // Rota específica para buscar apenas vacinas (IDs específicos)
@@ -40,8 +40,8 @@ export class VacinacaoController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista de vacinas retornada com sucesso.' })
-  findVacinasByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto) {
-    return this.service.findVacinasByBufaloId(id_bufalo, paginationDto);
+  findVacinasByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto, @User('sub') authId: string) {
+    return this.service.findVacinasByBufaloId(id_bufalo, paginationDto, authId);
   }
 
   // Rotas diretas para um registo de vacinação específico
@@ -50,8 +50,8 @@ export class VacinacaoController {
   @ApiParam({ name: 'id', description: 'ID do registo de vacinação', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registo encontrado.' })
   @ApiResponse({ status: 404, description: 'Registo não encontrado.' })
-  findOne(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.findOne(id);
+  findOne(@Param('id', ParseUUIDPipe) id: string, @User('sub') authId: string) {
+    return this.service.findOne(id, authId);
   }
 
   @Patch(':id')
@@ -59,8 +59,8 @@ export class VacinacaoController {
   @ApiParam({ name: 'id', description: 'ID do registo a ser atualizado', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registo atualizado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registo não encontrado.' })
-  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVacinacaoDto) {
-    return this.service.update(id, dto);
+  update(@Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateVacinacaoDto, @User('sub') authId: string) {
+    return this.service.update(id, dto, authId);
   }
 
   @Delete(':id')
@@ -71,8 +71,8 @@ export class VacinacaoController {
   @ApiParam({ name: 'id', description: 'ID do registo a ser removido', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registo removido com sucesso (soft delete).' })
   @ApiResponse({ status: 404, description: 'Registo não encontrado.' })
-  remove(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.remove(id);
+  remove(@Param('id', ParseUUIDPipe) id: string, @User('sub') authId: string) {
+    return this.service.remove(id, authId);
   }
 
   @Post(':id/restore')
@@ -84,8 +84,8 @@ export class VacinacaoController {
   @ApiResponse({ status: 200, description: 'Registo restaurado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registo não encontrado.' })
   @ApiResponse({ status: 400, description: 'Registo não está removido.' })
-  restore(@Param('id', ParseUUIDPipe) id: string) {
-    return this.service.restore(id);
+  restore(@Param('id', ParseUUIDPipe) id: string, @User('sub') authId: string) {
+    return this.service.restore(id, authId);
   }
 
   @Get('deleted/all')
@@ -94,7 +94,7 @@ export class VacinacaoController {
     description: 'Retorna todos os registos de vacinação, incluindo os removidos (soft delete).',
   })
   @ApiResponse({ status: 200, description: 'Lista completa retornada com sucesso.' })
-  findAllWithDeleted() {
-    return this.service.findAllWithDeleted();
+  findAllWithDeleted(@User('sub') authId: string) {
+    return this.service.findAllWithDeleted(authId);
   }
 }

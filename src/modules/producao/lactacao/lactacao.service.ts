@@ -390,9 +390,8 @@ export class LactacaoService implements ISoftDelete {
     }
 
     const idUsuario = await this.authHelper.getUserId(user);
-    if (data.idPropriedade) {
-      await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
-    }
+    if (!data.idPropriedade) throw new NotFoundException('Ciclo de lactação não encontrado.');
+    await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
 
     this.logger.log('Ciclo de lactação encontrado com sucesso', {
       module: 'CicloLactacaoService',
@@ -411,15 +410,11 @@ export class LactacaoService implements ISoftDelete {
 
     const current = await this.findOne(id_ciclo_lactacao, user);
 
-    if (dto.idBufala !== undefined || dto.idPropriedade !== undefined) {
-      const idPropriedade = dto.idPropriedade ?? current.idPropriedade;
-      const idBufala = dto.idBufala ?? current.idBufala;
-      if (!idPropriedade || !idBufala) {
-        throw new BadRequestException('O ciclo deve ter búfala e propriedade informadas.');
-      }
-      const idUsuario = await this.authHelper.getUserId(user);
-      await this.authHelper.validatePropriedadeAccess(idUsuario, idPropriedade);
-      await this.validarAnimalDoCiclo(idBufala, idPropriedade);
+    if (dto.idPropriedade !== undefined && dto.idPropriedade !== current.idPropriedade) {
+      throw new BadRequestException('A propriedade do ciclo de lactação não pode ser alterada.');
+    }
+    if (dto.idBufala !== undefined && dto.idBufala !== current.idBufala) {
+      throw new BadRequestException('A búfala do ciclo de lactação não pode ser alterada.');
     }
 
     const dt_parto = dto.dtParto ?? current.dtParto;
@@ -518,9 +513,8 @@ export class LactacaoService implements ISoftDelete {
         throw new NotFoundException(`Ciclo de lactação com ID ${id} não encontrado.`);
       }
 
-      if (cicloExistente.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, cicloExistente.idPropriedade);
-      }
+      if (!cicloExistente.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, cicloExistente.idPropriedade);
 
       if (!cicloExistente.deletedAt) {
         throw new BadRequestException('Este ciclo não está removido');

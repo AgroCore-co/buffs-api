@@ -19,6 +19,7 @@ describe('OrdenhaService', () => {
     repository = {
       buscarPorId: jest.fn(),
       listarTodos: jest.fn(),
+      atualizar: jest.fn(),
     } as unknown as jest.Mocked<OrdenhaRepositoryDrizzle>;
 
     authHelper = {
@@ -119,7 +120,7 @@ describe('OrdenhaService', () => {
     const pipe = new ValidationPipe({ transform: true });
     const dto = await pipe.transform(payload, { type: 'body', metatype: CreateDadosLactacaoDto });
     const ciclos = { buscarPorId: jest.fn<any>().mockResolvedValue({ idBufala, idPropriedade: idBufala, status: 'Em Lactação' }) };
-    const animais = { findById: jest.fn<any>().mockResolvedValue({ idBufalo: idBufala }) };
+    const animais = { findById: jest.fn<any>().mockResolvedValue({ idBufalo: idBufala, idPropriedade: idBufala }) };
     (repository as any).criar = jest.fn<any>().mockResolvedValue({ idLact: 'nova', idCicloLactacao: idCiclo });
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn(), logApiRequest: jest.fn() };
     const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
@@ -127,5 +128,34 @@ describe('OrdenhaService', () => {
     await expect(controller.create(dto, {})).resolves.toMatchObject({ idCicloLactacao: idCiclo });
     expect(repository.criar).toHaveBeenCalledWith(expect.objectContaining({ idCicloLactacao: idCiclo }), 'user-ordenha');
     await expect(pipe.transform({ ...payload, idCicloLactacao: 'abc' }, { type: 'body', metatype: CreateDadosLactacaoDto })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('impede transferir a ordenha e vincular búfala, ciclo ou propriedade incompatíveis', async () => {
+    repository.buscarPorId.mockResolvedValue({ idPropriedade: 'prop-1', idBufala: 'animal-1', idCicloLactacao: 'ciclo-1' } as any);
+    const animais = {
+      findById: jest.fn<(id: string) => Promise<unknown>>(async (id) => ({
+        idPropriedade: id === 'animal-1' ? 'prop-1' : 'prop-2',
+      })),
+    };
+    const ciclos = {
+      buscarPorId: jest.fn<(id: string) => Promise<unknown>>(async (id) => ({
+        idBufala: id === 'ciclo-outro-animal' ? 'animal-2' : 'animal-1',
+        idPropriedade: id === 'ciclo-outra-fazenda' ? 'prop-2' : 'prop-1',
+        status: 'Em Lactação',
+      })),
+    };
+    const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn() };
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
+    for (const patch of [
+      { idPropriedade: 'prop-2' },
+      { idBufala: 'animal-2' },
+      { idCicloLactacao: 'ciclo-outra-fazenda' },
+      { idCicloLactacao: 'ciclo-outro-animal' },
+    ]) {
+      await expect(sut.update('ordenha', patch, { sub: 'auth' })).rejects.toThrow(BadRequestException);
+    }
+    expect(repository.atualizar).not.toHaveBeenCalled();
+    repository.atualizar.mockResolvedValue({ idLact: 'ordenha' } as any);
+    await expect(sut.update('ordenha', { qtOrdenha: 10 }, { sub: 'auth' })).resolves.toMatchObject({ idLact: 'ordenha' });
   });
 });

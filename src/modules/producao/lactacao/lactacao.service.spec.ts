@@ -44,4 +44,10 @@ describe('LactacaoService — consistência do animal', () => {
     await expect(service.update('ciclo', { idBufala: 'macho' }, {})).rejects.toBeInstanceOf(BadRequestException);
     expect(ciclos.atualizar).not.toHaveBeenCalled();
   });
+
+  it('rejeita troca de propriedade do ciclo antes da gravação', async () => {
+    ciclos.buscarPorId.mockResolvedValue({ ...dto, idCicloLactacao: 'ciclo' });
+    await expect(service.update('ciclo', { idPropriedade: 'outra' }, {})).rejects.toThrow(BadRequestException);
+    expect(ciclos.atualizar).not.toHaveBeenCalled();
+  });
 });

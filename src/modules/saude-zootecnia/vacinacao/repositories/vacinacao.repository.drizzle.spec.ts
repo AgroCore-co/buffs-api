@@ -210,9 +210,9 @@ describe('VacinacaoRepositoryDrizzle - findVacinasByBufalo', () => {
       .spyOn(repository, 'findVacinasByBufalo')
       .mockResolvedValue(mockResult);
 
-    const result = await repository.findByBufalo('some-id', 10, 0);
+    const result = await repository.findByBufalo('some-id', 10, 0, ['farm']);
 
-    expect(findVacinasSpy).toHaveBeenCalledWith('some-id', 10, 0);
+    expect(findVacinasSpy).toHaveBeenCalledWith('some-id', 10, 0, ['farm']);
     expect(result).toBe(mockResult);
   });
 });

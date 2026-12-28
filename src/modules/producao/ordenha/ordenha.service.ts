@@ -47,33 +47,7 @@ export class OrdenhaService implements ISoftDelete {
     try {
       await this.authHelper.validatePropriedadeAccess(idUsuario, createDto.idPropriedade);
 
-      // Check if bufala exists
-      const bufala = await this.bufaloRepository.findById(createDto.idBufala);
-      if (!bufala) {
-        this.customLogger.warn('Búfala não encontrada', {
-          module: 'OrdenhaService',
-          method: 'create',
-          bufalaId: createDto.idBufala,
-        });
-        throw new BadRequestException(`A búfala com id ${createDto.idBufala} não foi encontrada.`);
-      }
-
-      const ciclo = await this.cicloRepository.buscarPorId(createDto.idCicloLactacao);
-      if (!ciclo) {
-        throw new BadRequestException(`Ciclo de lactação com ID ${createDto.idCicloLactacao} não encontrado.`);
-      }
-
-      if (ciclo.idBufala !== createDto.idBufala) {
-        throw new BadRequestException('O ciclo informado não pertence à búfala selecionada.');
-      }
-
-      if (ciclo.idPropriedade && ciclo.idPropriedade !== createDto.idPropriedade) {
-        throw new BadRequestException('O ciclo informado não pertence à propriedade selecionada.');
-      }
-
-      if (ciclo.status !== 'Em Lactação') {
-        throw new BadRequestException('Não é permitido registrar ordenha para ciclo que não está em lactação ativa.');
-      }
+      await this.validarVinculoOrdenha(createDto.idBufala, createDto.idCicloLactacao, createDto.idPropriedade, true);
 
       const lactacaoData = await this.controleRepository.criar(createDto, idUsuario);
 
@@ -98,6 +72,29 @@ export class OrdenhaService implements ISoftDelete {
         bufalaId: createDto.idBufala,
       });
       throw new InternalServerErrorException('Falha ao criar o dado de lactação.');
+    }
+  }
+
+  private async validarVinculoOrdenha(
+    idBufala: string | null,
+    idCiclo: string | null,
+    idPropriedade: string | null,
+    exigirCicloAtivo: boolean,
+  ) {
+    if (!idBufala || !idCiclo || !idPropriedade) {
+      throw new BadRequestException('Informe a búfala, o ciclo e a propriedade da ordenha.');
+    }
+
+    const [bufala, ciclo] = await Promise.all([
+      this.bufaloRepository.findById(idBufala),
+      this.cicloRepository.buscarPorId(idCiclo),
+    ]);
+
+    if (bufala?.idPropriedade !== idPropriedade || ciclo?.idPropriedade !== idPropriedade || ciclo.idBufala !== idBufala) {
+      throw new BadRequestException('A búfala e o ciclo devem pertencer à propriedade da ordenha.');
+    }
+    if (exigirCicloAtivo && ciclo.status !== 'Em Lactação') {
+      throw new BadRequestException('Não é permitido registrar ordenha para ciclo que não está em lactação ativa.');
     }
   }
 
@@ -293,9 +290,8 @@ export class OrdenhaService implements ISoftDelete {
       throw new NotFoundException(`Registro de lactação com ID ${id} não encontrado.`);
     }
 
-    if (data.idPropriedade) {
-      await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
-    }
+    if (!data.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+    await this.authHelper.validatePropriedadeAccess(idUsuario, data.idPropriedade);
 
     this.customLogger.log('Registro de lactação encontrado com sucesso', {
       module: 'OrdenhaService',
@@ -313,10 +309,23 @@ export class OrdenhaService implements ISoftDelete {
       lactacaoId: id,
     });
 
-    await this.findOne(id, user);
+    const atual = await this.findOne(id, user);
+    if (updateDto.idPropriedade !== undefined && updateDto.idPropriedade !== atual.idPropriedade) {
+      throw new BadRequestException('A propriedade do registro de ordenha não pode ser alterada.');
+    }
+
+    const idBufala = updateDto.idBufala === undefined ? atual.idBufala : updateDto.idBufala;
+    const idCiclo = updateDto.idCicloLactacao === undefined ? atual.idCicloLactacao : updateDto.idCicloLactacao;
+    const mudouVinculo = idBufala !== atual.idBufala || idCiclo !== atual.idCicloLactacao;
+    await this.validarVinculoOrdenha(idBufala, idCiclo, atual.idPropriedade, mudouVinculo);
+    const dados = {
+      ...updateDto,
+      idBufala: mudouVinculo ? idBufala ?? undefined : undefined,
+      idCicloLactacao: mudouVinculo ? idCiclo ?? undefined : undefined,
+    };
 
     try {
-      const data = await this.controleRepository.atualizar(id, updateDto);
+      const data = await this.controleRepository.atualizar(id, dados);
 
       this.customLogger.log('Registro de lactação atualizado com sucesso', {
         module: 'OrdenhaService',
@@ -334,20 +343,18 @@ export class OrdenhaService implements ISoftDelete {
     }
   }
 
-  async remove(id: string, user?: any) {
+  async remove(id: string, user: any) {
     return this.softDelete(id, user);
   }
 
-  async softDelete(id: string, user?: any) {
+  async softDelete(id: string, user: any) {
     this.customLogger.log('Iniciando remoção de registro de lactação (soft delete)', {
       module: 'OrdenhaService',
       method: 'softDelete',
       lactacaoId: id,
     });
 
-    if (user) {
-      await this.findOne(id, user);
-    }
+    await this.findOne(id, user);
 
     try {
       const data = await this.controleRepository.softDelete(id);
@@ -372,7 +379,7 @@ export class OrdenhaService implements ISoftDelete {
     }
   }
 
-  async restore(id: string, user?: any) {
+  async restore(id: string, user: any) {
     this.customLogger.log('Iniciando restauração de registro de lactação', {
       module: 'OrdenhaService',
       method: 'restore',
@@ -380,16 +387,15 @@ export class OrdenhaService implements ISoftDelete {
     });
 
     try {
-      const idUsuario = user ? await this.authHelper.getUserId(user) : null;
+      const idUsuario = await this.authHelper.getUserId(user);
       const registroExistente = await this.controleRepository.buscarPorIdComDeletados(id);
 
       if (!registroExistente) {
         throw new NotFoundException(`Registro de lactação com ID ${id} não encontrado.`);
       }
 
-      if (idUsuario && registroExistente.idPropriedade) {
-        await this.authHelper.validatePropriedadeAccess(idUsuario, registroExistente.idPropriedade);
-      }
+      if (!registroExistente.idPropriedade) throw new NotFoundException('Registro não encontrado.');
+      await this.authHelper.validatePropriedadeAccess(idUsuario, registroExistente.idPropriedade);
 
       if (!registroExistente.deletedAt) {
         throw new BadRequestException('Este registro não está removido.');

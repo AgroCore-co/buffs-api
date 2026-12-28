@@ -5,7 +5,6 @@ import { User } from '../../auth/decorators/user.decorator';
 import { DadosZootecnicosService } from './dados-zootecnicos.service';
 import { CreateDadoZootecnicoDto, UpdateDadoZootecnicoDto } from './dto';
 import { PaginationDto } from '../../../core/dto/pagination.dto';
-import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { PropertyExistsGuard } from '../../../core/guards/property-exists.guard';
 
 @ApiBearerAuth('JWT-auth')
@@ -13,16 +12,7 @@ import { PropertyExistsGuard } from '../../../core/guards/property-exists.guard'
 @ApiTags('Saúde/Zootecnia - Dados Zootécnicos')
 @Controller('dados-zootecnicos')
 export class DadosZootecnicosController {
-  constructor(
-    private readonly service: DadosZootecnicosService,
-    private readonly authHelperService: AuthHelperService,
-  ) {}
-
-  private async resolveUserId(user: { email?: string }): Promise<string> {
-    return this.authHelperService.getUserId(user);
-  }
-
-  // --- ROTAS ANINHADAS SOB UM BÚFALO ---
+  constructor(private readonly service: DadosZootecnicosService) {}
 
   @Post('/bufalo/:id_bufalo')
   @ApiOperation({
@@ -31,16 +21,8 @@ export class DadosZootecnicosController {
   })
   @ApiParam({ name: 'id_bufalo', description: 'ID do búfalo ao qual o registro pertence', type: 'string' })
   @ApiResponse({ status: 201, description: 'Registro criado com sucesso.' })
-  create(
-    @Param('id_bufalo', ParseUUIDPipe) id_bufalo: string,
-    @User() user: any, // <-- CORRIGIDO: Recebe o objeto 'user' completo
-    @Body() dto: CreateDadoZootecnicoDto,
-  ) {
-    // CORRIGIDO: Extraímos o 'sub' (ID do usuário) do objeto de usuário injetado
-    const id_usuario_logado = user.sub;
-
-    // Passamos o ID (UUID) correto para o serviço
-    return this.service.create(dto, id_bufalo, id_usuario_logado);
+  create(@Param('id_bufalo', ParseUUIDPipe) idBufalo: string, @Body() dto: CreateDadoZootecnicoDto, @User('sub') authId: string) {
+    return this.service.create(dto, idBufalo, authId);
   }
 
   @Get('/bufalo/:id_bufalo')
@@ -52,8 +34,8 @@ export class DadosZootecnicosController {
   @ApiQuery({ name: 'page', required: false, type: Number, description: 'Número da página (padrão: 1)' })
   @ApiQuery({ name: 'limit', required: false, type: Number, description: 'Itens por página (padrão: 10)' })
   @ApiResponse({ status: 200, description: 'Lista de registros retornada com sucesso.' })
-  findAllByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto) {
-    return this.service.findAllByBufalo(id_bufalo, paginationDto);
+  findAllByBufalo(@Param('id_bufalo', ParseUUIDPipe) id_bufalo: string, @Query() paginationDto: PaginationDto, @User('sub') authId: string) {
+    return this.service.findAllByBufalo(id_bufalo, paginationDto, authId);
   }
 
   @Get('/propriedade/:id_propriedade')
@@ -69,10 +51,9 @@ export class DadosZootecnicosController {
   async findAllByPropriedade(
     @Param('id_propriedade', ParseUUIDPipe) id_propriedade: string,
     @Query() paginationDto: PaginationDto,
-    @User() user: { email?: string },
+    @User('sub') authId: string,
   ) {
-    const userId = await this.resolveUserId(user);
-    return this.service.findAllByPropriedade(id_propriedade, paginationDto, userId);
+    return this.service.findAllByPropriedade(id_propriedade, paginationDto, authId);
   }
 
   // --- ROTAS DIRETAS PARA UM REGISTRO ESPECÍFICO ---
@@ -85,8 +66,8 @@ export class DadosZootecnicosController {
   @ApiParam({ name: 'id_zootec', description: 'ID do registro zootécnico', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro encontrado.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  findOne(@Param('id_zootec', ParseUUIDPipe) id_zootec: string) {
-    return this.service.findOne(id_zootec);
+  findOne(@Param('id_zootec', ParseUUIDPipe) id_zootec: string, @User('sub') authId: string) {
+    return this.service.findOne(id_zootec, authId);
   }
 
   @Patch(':id_zootec')
@@ -94,8 +75,8 @@ export class DadosZootecnicosController {
   @ApiParam({ name: 'id_zootec', description: 'ID do registro zootécnico a ser atualizado', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro atualizado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  update(@Param('id_zootec', ParseUUIDPipe) id_zootec: string, @Body() dto: UpdateDadoZootecnicoDto) {
-    return this.service.update(id_zootec, dto);
+  update(@Param('id_zootec', ParseUUIDPipe) id_zootec: string, @Body() dto: UpdateDadoZootecnicoDto, @User('sub') authId: string) {
+    return this.service.update(id_zootec, dto, authId);
   }
 
   @Delete(':id_zootec')
@@ -106,8 +87,8 @@ export class DadosZootecnicosController {
   @ApiParam({ name: 'id_zootec', description: 'ID do registro zootécnico a ser removido', type: 'string' })
   @ApiResponse({ status: 200, description: 'Registro removido com sucesso (soft delete).' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
-  remove(@Param('id_zootec', ParseUUIDPipe) id_zootec: string) {
-    return this.service.remove(id_zootec);
+  remove(@Param('id_zootec', ParseUUIDPipe) id_zootec: string, @User('sub') authId: string) {
+    return this.service.remove(id_zootec, authId);
   }
 
   @Post(':id_zootec/restore')
@@ -119,8 +100,8 @@ export class DadosZootecnicosController {
   @ApiResponse({ status: 200, description: 'Registro restaurado com sucesso.' })
   @ApiResponse({ status: 404, description: 'Registro não encontrado.' })
   @ApiResponse({ status: 400, description: 'Registro não está removido.' })
-  restore(@Param('id_zootec', ParseUUIDPipe) id_zootec: string) {
-    return this.service.restore(id_zootec);
+  restore(@Param('id_zootec', ParseUUIDPipe) id_zootec: string, @User('sub') authId: string) {
+    return this.service.restore(id_zootec, authId);
   }
 
   @Get('deleted/all')
@@ -129,7 +110,7 @@ export class DadosZootecnicosController {
     description: 'Retorna todos os registros zootécnicos, incluindo os removidos (soft delete).',
   })
   @ApiResponse({ status: 200, description: 'Lista completa retornada com sucesso.' })
-  findAllWithDeleted() {
-    return this.service.findAllWithDeleted();
+  findAllWithDeleted(@User('sub') authId: string) {
+    return this.service.findAllWithDeleted(authId);
   }
 }

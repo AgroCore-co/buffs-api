@@ -1,6 +1,6 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, isNull, desc, sql, count, inArray, exists, or } from 'drizzle-orm';
+import { eq, and, isNull, desc, sql, count, inArray, exists, or, SQL } from 'drizzle-orm';
 import { dadossanitarios, bufalo, medicacoes, usuario } from 'src/database/schema';
 import { CreateDadosSanitariosDto } from '../dto/create-dados-sanitarios.dto';
 import { UpdateDadosSanitariosDto } from '../dto/update-dados-sanitarios.dto';
@@ -224,7 +224,7 @@ export class DadosSanitariosRepositoryDrizzle {
     }
   }
 
-  async update(idSanit: string, dto: UpdateDadosSanitariosDto, doencaNormalizada?: string) {
+  async update(idSanit: string, dto: UpdateDadosSanitariosDto, doencaNormalizada?: string, restricao?: SQL) {
     try {
       const updateData: Record<string, any> = {
         updatedAt: sql`now()`,
@@ -242,7 +242,7 @@ export class DadosSanitariosRepositoryDrizzle {
       const [result] = await this.databaseService.db
         .update(dadossanitarios)
         .set(updateData)
-        .where(and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt)))
+        .where(and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt), restricao))
         .returning();
 
       return result;
@@ -251,12 +251,12 @@ export class DadosSanitariosRepositoryDrizzle {
     }
   }
 
-  async softDelete(idSanit: string) {
+  async softDelete(idSanit: string, restricao?: SQL) {
     try {
       const [result] = await this.databaseService.db
         .update(dadossanitarios)
         .set({ deletedAt: sql`now()`, updatedAt: new Date().toISOString() })
-        .where(and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt)))
+        .where(and(eq(dadossanitarios.idSanit, idSanit), isNull(dadossanitarios.deletedAt), restricao))
         .returning();
 
       return result;
@@ -265,12 +265,12 @@ export class DadosSanitariosRepositoryDrizzle {
     }
   }
 
-  async restore(idSanit: string) {
+  async restore(idSanit: string, restricao?: SQL) {
     try {
       const [result] = await this.databaseService.db
         .update(dadossanitarios)
         .set({ deletedAt: null, updatedAt: new Date().toISOString() })
-        .where(eq(dadossanitarios.idSanit, idSanit))
+        .where(and(eq(dadossanitarios.idSanit, idSanit), restricao))
         .returning();
 
       return result;

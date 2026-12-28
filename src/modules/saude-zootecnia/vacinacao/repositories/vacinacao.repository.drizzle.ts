@@ -1,9 +1,9 @@
 import { Injectable } from '@nestjs/common';
-import { and, count, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, count, desc, eq, exists, getTableColumns, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { DatabaseService } from 'src/core/database/database.service';
-import { dadossanitarios, medicacoes } from 'src/database/schema';
+import { bufalo, dadossanitarios, medicacoes } from 'src/database/schema';
 import { DadosSanitariosRepositoryDrizzle } from '../../dados-sanitarios/repositories';
-import { getTipoTratamentoAliases, TipoTratamentoMedicacao } from '../../medicamentos/enums';
+import { getTipoTratamentoAliases, normalizeTipoTratamento, TipoTratamentoMedicacao } from '../../medicamentos/enums';
 import { CreateVacinacaoDto } from '../dto/create-vacinacao.dto';
 import { UpdateVacinacaoDto } from '../dto/update-vacinacao.dto';
 
@@ -62,8 +62,23 @@ export class VacinacaoRepositoryDrizzle {
     )`;
   }
 
-  private vacinaWhereByBufalo(idBufalo: string) {
-    return and(eq(dadossanitarios.idBufalo, idBufalo), isNull(dadossanitarios.deletedAt), this.vacinaTipoTratamentoPredicate());
+  private escopoVacina(propriedades: string[]) {
+    return exists(this.databaseService.db.select({ id: bufalo.idBufalo }).from(bufalo)
+      .leftJoin(medicacoes, and(eq(medicacoes.idMedicacao, dadossanitarios.idMedicao), eq(medicacoes.idPropriedade, bufalo.idPropriedade)))
+      .where(and(eq(bufalo.idBufalo, dadossanitarios.idBufalo), inArray(bufalo.idPropriedade, propriedades),
+        isNull(bufalo.deletedAt), this.vacinaTipoTratamentoPredicate())));
+  }
+
+  async findAnimal(idBufalo: string, propriedades: string[]) {
+    return this.databaseService.db.query.bufalo.findFirst({
+      columns: { idBufalo: true, idPropriedade: true },
+      where: and(eq(bufalo.idBufalo, idBufalo), inArray(bufalo.idPropriedade, propriedades), isNull(bufalo.deletedAt)),
+    });
+  }
+
+  isVacina(medicacao: { tipoTratamento: string | null; medicacao: string | null }): boolean {
+    return normalizeTipoTratamento(medicacao.tipoTratamento) === TipoTratamentoMedicacao.VACINACAO ||
+      (!medicacao.tipoTratamento && /^(vacina|imuniza)/i.test(medicacao.medicacao ?? ''));
   }
 
   /**
@@ -88,22 +103,15 @@ export class VacinacaoRepositoryDrizzle {
   /**
    * Busca todas as vacinações de um búfalo
    */
-  async findByBufalo(idBufalo: string, limit: number, offset: number) {
-    return this.findVacinasByBufalo(idBufalo, limit, offset);
+  async findByBufalo(idBufalo: string, limit: number, offset: number, propriedades: string[]) {
+    return this.findVacinasByBufalo(idBufalo, limit, offset, propriedades);
   }
 
   /**
    * Busca registros de vacinação de um búfalo usando identificação semântica de vacina.
    */
-  async findVacinasByBufalo(idBufalo: string, limit: number, offset: number) {
-    const whereClause = this.vacinaWhereByBufalo(idBufalo);
-
-    console.log(this.databaseService.db
-      .select()
-      .from(dadossanitarios)
-      .leftJoin(medicacoes, eq(dadossanitarios.idMedicao, medicacoes.idMedicacao))
-      .where(whereClause)
-      .toSQL());
+  async findVacinasByBufalo(idBufalo: string, limit: number, offset: number, propriedades: string[]) {
+    const whereClause = and(eq(dadossanitarios.idBufalo, idBufalo), isNull(dadossanitarios.deletedAt), this.escopoVacina(propriedades));
 
     const [data, totalResult] = await Promise.all([
       this.databaseService.db
@@ -149,18 +157,28 @@ export class VacinacaoRepositoryDrizzle {
   /**
    * Busca uma vacinação por ID
    */
-  async findById(idSanit: string) {
-    return this.dadosSanitariosRepository.findById(idSanit);
+  async findById(idSanit: string, propriedades: string[], incluirRemovidos = false) {
+    const [registro] = await this.databaseService.db.select({
+      ...getTableColumns(dadossanitarios),
+      bufalo: { brinco: bufalo.brinco, nome: bufalo.nome },
+      medicacoe: { medicacao: medicacoes.medicacao, tipoTratamento: medicacoes.tipoTratamento, descricao: medicacoes.descricao },
+    }).from(dadossanitarios)
+      .innerJoin(bufalo, eq(bufalo.idBufalo, dadossanitarios.idBufalo))
+      .leftJoin(medicacoes, eq(medicacoes.idMedicacao, dadossanitarios.idMedicao))
+      .where(and(eq(dadossanitarios.idSanit, idSanit), this.escopoVacina(propriedades),
+        incluirRemovidos ? undefined : isNull(dadossanitarios.deletedAt)))
+      .limit(1);
+    return registro ?? null;
   }
 
-  async findByIdIncludingDeleted(idSanit: string) {
-    return this.dadosSanitariosRepository.findByIdIncludingDeleted(idSanit);
+  async findByIdIncludingDeleted(idSanit: string, propriedades: string[]) {
+    return this.findById(idSanit, propriedades, true);
   }
 
   /**
    * Atualiza uma vacinação
    */
-  async update(idSanit: string, dto: UpdateVacinacaoDto) {
+  async update(idSanit: string, dto: UpdateVacinacaoDto, propriedades: string[]) {
     const updateDto = {
       idMedicao: dto.idMedicacao,
       dtAplicacao: dto.dtAplicacao,
@@ -171,28 +189,29 @@ export class VacinacaoRepositoryDrizzle {
       dtRetorno: dto.dtRetorno,
     };
 
-    return this.dadosSanitariosRepository.update(idSanit, updateDto, updateDto.doenca);
+    return this.dadosSanitariosRepository.update(idSanit, updateDto, updateDto.doenca, this.escopoVacina(propriedades));
   }
 
   /**
    * Remove logicamente uma vacinação
    */
-  async softDelete(idSanit: string) {
-    return this.dadosSanitariosRepository.softDelete(idSanit);
+  async softDelete(idSanit: string, propriedades: string[]) {
+    return this.dadosSanitariosRepository.softDelete(idSanit, this.escopoVacina(propriedades));
   }
 
   /**
    * Restaura uma vacinação removida
    */
-  async restore(idSanit: string) {
-    return this.dadosSanitariosRepository.restore(idSanit);
+  async restore(idSanit: string, propriedades: string[]) {
+    return this.dadosSanitariosRepository.restore(idSanit, and(this.escopoVacina(propriedades), isNotNull(dadossanitarios.deletedAt)));
   }
 
   /**
    * Lista todas as vacinações incluindo removidas
    */
-  async findAllWithDeleted() {
-    return this.dadosSanitariosRepository.findAllWithDeleted();
+  async findAllWithDeleted(propriedades: string[]) {
+    return this.databaseService.db.select().from(dadossanitarios)
+      .where(this.escopoVacina(propriedades)).orderBy(desc(dadossanitarios.createdAt));
   }
 
   /**

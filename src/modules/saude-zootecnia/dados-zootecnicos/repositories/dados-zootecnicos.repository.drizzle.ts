@@ -1,13 +1,29 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, isNull, desc, sql, count } from 'drizzle-orm';
-import { dadoszootecnicos, bufalo, propriedade } from 'src/database/schema';
+import { eq, and, isNull, desc, inArray, isNotNull, count } from 'drizzle-orm';
+import { dadoszootecnicos, bufalo } from 'src/database/schema';
 import { CreateDadoZootecnicoDto } from '../dto/create-dado-zootecnico.dto';
 import { UpdateDadoZootecnicoDto } from '../dto/update-dado-zootecnico.dto';
 
 @Injectable()
 export class DadosZootecnicosRepositoryDrizzle {
   constructor(private readonly databaseService: DatabaseService) {}
+
+  private animaisNoEscopo(propriedades: string[]) {
+    return this.databaseService.db.select({ id: bufalo.idBufalo }).from(bufalo)
+      .where(and(inArray(bufalo.idPropriedade, propriedades), isNull(bufalo.deletedAt)));
+  }
+
+  private escopo(propriedades: string[]) {
+    return inArray(dadoszootecnicos.idBufalo, this.animaisNoEscopo(propriedades));
+  }
+
+  async findAnimal(idBufalo: string, propriedades: string[]) {
+    return this.databaseService.db.query.bufalo.findFirst({
+      columns: { idBufalo: true, idPropriedade: true },
+      where: and(eq(bufalo.idBufalo, idBufalo), inArray(bufalo.idPropriedade, propriedades), isNull(bufalo.deletedAt)),
+    });
+  }
 
   async createFromDto(dto: CreateDadoZootecnicoDto, idBufalo: string, idUsuario: string) {
     try {
@@ -32,7 +48,7 @@ export class DadosZootecnicosRepositoryDrizzle {
     }
   }
 
-  async updateFromDto(idZootec: string, dto: UpdateDadoZootecnicoDto) {
+  async updateFromDto(idZootec: string, dto: UpdateDadoZootecnicoDto, propriedades: string[]) {
     const updateData: Record<string, any> = { updatedAt: new Date().toISOString() };
 
     if (dto.peso !== undefined) updateData.peso = String(dto.peso);
@@ -46,15 +62,15 @@ export class DadosZootecnicosRepositoryDrizzle {
     const [result] = await this.databaseService.db
       .update(dadoszootecnicos)
       .set(updateData)
-      .where(eq(dadoszootecnicos.idZootec, idZootec))
+      .where(and(eq(dadoszootecnicos.idZootec, idZootec), isNull(dadoszootecnicos.deletedAt), this.escopo(propriedades)))
       .returning();
     return result || null;
   }
 
-  async findAllByBufalo(idBufalo: string, limit: number, offset: number) {
+  async findAllByBufalo(idBufalo: string, limit: number, offset: number, propriedades: string[]) {
     const [data, totalResult] = await Promise.all([
       this.databaseService.db.query.dadoszootecnicos.findMany({
-        where: and(eq(dadoszootecnicos.idBufalo, idBufalo), isNull(dadoszootecnicos.deletedAt)),
+        where: and(eq(dadoszootecnicos.idBufalo, idBufalo), isNull(dadoszootecnicos.deletedAt), this.escopo(propriedades)),
         limit,
         offset,
         orderBy: [desc(dadoszootecnicos.dtRegistro)],
@@ -62,7 +78,7 @@ export class DadosZootecnicosRepositoryDrizzle {
       this.databaseService.db
         .select({ count: count() })
         .from(dadoszootecnicos)
-        .where(and(eq(dadoszootecnicos.idBufalo, idBufalo), isNull(dadoszootecnicos.deletedAt))),
+        .where(and(eq(dadoszootecnicos.idBufalo, idBufalo), isNull(dadoszootecnicos.deletedAt), this.escopo(propriedades))),
     ]);
 
     return {
@@ -111,9 +127,9 @@ export class DadosZootecnicosRepositoryDrizzle {
     };
   }
 
-  async findById(idZootec: string) {
+  async findById(idZootec: string, propriedades: string[]) {
     const result = await this.databaseService.db.query.dadoszootecnicos.findFirst({
-      where: and(eq(dadoszootecnicos.idZootec, idZootec), isNull(dadoszootecnicos.deletedAt)),
+      where: and(eq(dadoszootecnicos.idZootec, idZootec), this.escopo(propriedades), isNull(dadoszootecnicos.deletedAt)),
       with: {
         bufalo: {
           columns: {
@@ -127,9 +143,9 @@ export class DadosZootecnicosRepositoryDrizzle {
     return result || null;
   }
 
-  async findByIdIncludingDeleted(idZootec: string) {
+  async findByIdIncludingDeleted(idZootec: string, propriedades: string[]) {
     const result = await this.databaseService.db.query.dadoszootecnicos.findFirst({
-      where: eq(dadoszootecnicos.idZootec, idZootec),
+      where: and(eq(dadoszootecnicos.idZootec, idZootec), this.escopo(propriedades)),
       with: {
         bufalo: {
           columns: {
@@ -143,26 +159,27 @@ export class DadosZootecnicosRepositoryDrizzle {
     return result || null;
   }
 
-  async softDelete(id: string) {
+  async softDelete(id: string, propriedades: string[]) {
     const [result] = await this.databaseService.db
       .update(dadoszootecnicos)
       .set({ deletedAt: new Date().toISOString(), updatedAt: new Date().toISOString() })
-      .where(eq(dadoszootecnicos.idZootec, id))
+      .where(and(eq(dadoszootecnicos.idZootec, id), this.escopo(propriedades), isNull(dadoszootecnicos.deletedAt)))
       .returning();
     return result || null;
   }
 
-  async restore(id: string) {
+  async restore(id: string, propriedades: string[]) {
     const [result] = await this.databaseService.db
       .update(dadoszootecnicos)
       .set({ deletedAt: null, updatedAt: new Date().toISOString() })
-      .where(eq(dadoszootecnicos.idZootec, id))
+      .where(and(eq(dadoszootecnicos.idZootec, id), this.escopo(propriedades), isNotNull(dadoszootecnicos.deletedAt)))
       .returning();
     return result || null;
   }
 
-  async findAllWithDeleted() {
+  async findAllWithDeleted(propriedades: string[]) {
     return await this.databaseService.db.query.dadoszootecnicos.findMany({
+      where: this.escopo(propriedades),
       orderBy: [desc(dadoszootecnicos.dtRegistro)],
     });
   }
