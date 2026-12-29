@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, index, uniqueIndex, foreignKey, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, index, uniqueIndex, foreignKey, type AnyPgColumn, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { geometry } from './custom-types';
 
@@ -11,6 +11,7 @@ export const endereco = pgTable(
       .notNull(),
     pais: varchar({ length: 50 }).notNull(),
     estado: varchar({ length: 50 }).notNull(),
+    idCriador: uuid('id_criador').references((): AnyPgColumn => usuario.idUsuario),
     cidade: varchar({ length: 50 }).notNull(),
     bairro: varchar({ length: 50 }),
     rua: varchar({ length: 100 }),
@@ -731,6 +732,23 @@ export const lote = pgTable(
   ],
 );
 
+export const organizacao = pgTable('organizacao', {
+  idOrganizacao: uuid('id_organizacao').defaultRandom().primaryKey(),
+  nome: varchar({ length: 120 }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+});
+
+export const usuarioorganizacao = pgTable('usuarioorganizacao', {
+  idOrganizacao: uuid('id_organizacao').notNull().references(() => organizacao.idOrganizacao),
+  idUsuario: uuid('id_usuario').notNull().references(() => usuario.idUsuario),
+  cargo: varchar({ length: 20, enum: ['ADMIN', 'MEMBRO'] }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.idOrganizacao, t.idUsuario] }),
+  index('idx_usuarioorganizacao_usuario').on(t.idUsuario, t.idOrganizacao),
+  check('usuarioorganizacao_cargo_check', sql`${t.cargo} IN ('ADMIN', 'MEMBRO')`),
+]);
+
 export const propriedade = pgTable(
   'propriedade',
   {
@@ -739,6 +757,7 @@ export const propriedade = pgTable(
       .primaryKey()
       .notNull(),
     nome: varchar({ length: 100 }).notNull(),
+    idOrganizacao: uuid('id_organizacao').notNull(),
     idDono: uuid('id_dono'),
     idEndereco: uuid('id_endereco'),
     cnpj: varchar({ length: 18 }),
@@ -749,6 +768,14 @@ export const propriedade = pgTable(
     deletedAt: timestamp('deleted_at', { withTimezone: true, mode: 'string' }),
   },
   (table) => [
+    unique('uq_propriedade_organizacao').on(table.idPropriedade, table.idOrganizacao),
+    index('idx_propriedade_organizacao').on(table.idOrganizacao),
+    foreignKey({ columns: [table.idOrganizacao], foreignColumns: [organizacao.idOrganizacao], name: 'fk_propriedade_organizacao' }),
+    foreignKey({
+      columns: [table.idOrganizacao, table.idDono],
+      foreignColumns: [usuarioorganizacao.idOrganizacao, usuarioorganizacao.idUsuario],
+      name: 'fk_propriedade_dono_organizacao',
+    }),
     index('idx_propriedade_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
@@ -934,10 +961,22 @@ export const usuariopropriedade = pgTable(
   {
     idUsuario: uuid('id_usuario').notNull(),
     idPropriedade: uuid('id_propriedade').notNull(),
+    idOrganizacao: uuid('id_organizacao').notNull(),
     cargo: varchar({ length: 50 }).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow(),
   },
   (table) => [
+    index('idx_usuariopropriedade_membro_org').on(table.idOrganizacao, table.idUsuario),
+    foreignKey({
+      columns: [table.idPropriedade, table.idOrganizacao],
+      foreignColumns: [propriedade.idPropriedade, propriedade.idOrganizacao],
+      name: 'fk_vinculo_propriedade_organizacao',
+    }),
+    foreignKey({
+      columns: [table.idOrganizacao, table.idUsuario],
+      foreignColumns: [usuarioorganizacao.idOrganizacao, usuarioorganizacao.idUsuario],
+      name: 'fk_vinculo_usuario_organizacao',
+    }).onDelete('cascade'),
     foreignKey({
       columns: [table.idPropriedade],
       foreignColumns: [propriedade.idPropriedade],

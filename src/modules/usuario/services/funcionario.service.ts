@@ -40,6 +40,12 @@ export class FuncionarioService {
     }));
   }
 
+  async vincularFuncionario(idUsuario: string, idPropriedade: string, cargo: Cargo, authId: string) {
+    const solicitante = await this.auth.getUserId({ sub: authId });
+    await this.vinculos.vincularFuncionario(solicitante, idUsuario, idPropriedade, cargo);
+    return { id_usuario: idUsuario, id_propriedade: idPropriedade, cargo };
+  }
+
   async atualizarCargo(idUsuario: string, idPropriedade: string, cargo: Cargo, authId: string) {
     const solicitante = await this.auth.getUserId({ sub: authId });
     await this.vinculos.atualizarCargoDoVinculo(solicitante, idUsuario, idPropriedade, cargo);

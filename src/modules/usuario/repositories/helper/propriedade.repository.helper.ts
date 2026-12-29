@@ -10,13 +10,13 @@ export class PropriedadeRepositoryHelper {
   /**
    * Busca todas as propriedades de um dono (id_usuario)
    */
-  async listarPorDono(idDono: string) {
+  async listarPorDono(idDono: string, idOrganizacao?: string) {
     const resultado = await this.db.db
       .select({
         id_propriedade: propriedade.idPropriedade,
       })
       .from(propriedade)
-      .where(and(eq(propriedade.idDono, idDono), isNull(propriedade.deletedAt)));
+      .where(and(eq(propriedade.idDono, idDono), isNull(propriedade.deletedAt), idOrganizacao ? eq(propriedade.idOrganizacao, idOrganizacao) : undefined));
 
     return resultado.map((r) => r.id_propriedade);
   }

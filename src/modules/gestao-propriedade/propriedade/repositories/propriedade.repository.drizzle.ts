@@ -1,10 +1,12 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { ForbiddenException, HttpException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, isNull } from 'drizzle-orm';
-import { propriedade, usuariopropriedade } from 'src/database/schema';
+import { eq, and, inArray, isNull, sql } from 'drizzle-orm';
+import { endereco, organizacao, propriedade, usuarioorganizacao, usuariopropriedade } from 'src/database/schema';
 import { CreatePropriedadeDto } from '../dto/create-propriedade.dto';
 import { UpdatePropriedadeDto } from '../dto/update-propriedade.dto';
+
+import { contextoOrganizacao } from '../../../../core/organizacao/contexto-organizacao';
 
 /**
  * Repository Drizzle para operações de Propriedade.
@@ -22,21 +24,46 @@ export class PropriedadeRepositoryDrizzle {
    */
   async criar(createPropriedadeDto: CreatePropriedadeDto, idDono: string) {
     try {
-      // Mapear snake_case (DTO) para camelCase (schema)
-      const [novaPropriedade] = await this.databaseService.db
-        .insert(propriedade)
-        .values({
+      const escopo = contextoOrganizacao.getStore();
+      return await this.databaseService.db.transaction(async tx => {
+        let idOrganizacao = escopo?.idOrganizacao;
+        if (!idOrganizacao) {
+          // Serializa o primeiro cadastro sem pedir UPDATE sobre a tabela de usuários.
+          await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${'onboarding:' + idDono}, 0))`);
+          const vinculos = await tx.select({ id: usuarioorganizacao.idOrganizacao }).from(usuarioorganizacao)
+            .where(eq(usuarioorganizacao.idUsuario, idDono)).limit(2);
+          if (vinculos.length > 0) {
+            throw new ForbiddenException('Selecione a organização antes de cadastrar uma propriedade.');
+          }
+          const [nova] = await tx.insert(organizacao).values({ nome: createPropriedadeDto.nome }).returning();
+          idOrganizacao = nova.idOrganizacao;
+          await tx.insert(usuarioorganizacao).values({ idUsuario: idDono, idOrganizacao, cargo: 'ADMIN' });
+        }
+        const [vinculo] = await tx.select({ cargo: usuarioorganizacao.cargo }).from(usuarioorganizacao)
+          .where(and(eq(usuarioorganizacao.idOrganizacao, idOrganizacao), eq(usuarioorganizacao.idUsuario, idDono))).for('share');
+        if (vinculo?.cargo !== 'ADMIN') throw new ForbiddenException('Apenas administradores podem cadastrar propriedades na organização.');
+
+        const [local] = await tx.select({ criador: endereco.idCriador }).from(endereco)
+          .where(and(eq(endereco.idEndereco, createPropriedadeDto.idEndereco), isNull(endereco.deletedAt))).for('update');
+        const usos = await tx.selectDistinct({ id: propriedade.idOrganizacao }).from(propriedade)
+          .where(eq(propriedade.idEndereco, createPropriedadeDto.idEndereco));
+        if (!local || usos.some(uso => uso.id !== idOrganizacao) || (usos.length === 0 && local.criador !== idDono)) {
+          throw new ForbiddenException('Endereço indisponível para esta organização.');
+        }
+
+        const [novaPropriedade] = await tx.insert(propriedade).values({
           nome: createPropriedadeDto.nome,
           cnpj: createPropriedadeDto.cnpj,
           idEndereco: createPropriedadeDto.idEndereco,
           pAbcb: createPropriedadeDto.p_abcb,
           tipoManejo: createPropriedadeDto.tipoManejo,
           idDono,
-        })
-        .returning();
-
-      return novaPropriedade;
+          idOrganizacao,
+        }).returning();
+        return novaPropriedade;
+      });
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       this.logger.logError(error, {
         repository: 'PropriedadeRepositoryDrizzle',
         method: 'criar',
@@ -45,6 +72,12 @@ export class PropriedadeRepositoryDrizzle {
       });
       throw new InternalServerErrorException(`Erro ao criar propriedade: ${error.message}`);
     }
+  }
+
+  async buscarPorIds(ids: string[]) {
+    if (!ids.length) return [];
+    return this.databaseService.db.select().from(propriedade)
+      .where(and(inArray(propriedade.idPropriedade, ids), isNull(propriedade.deletedAt)));
   }
 
   /**

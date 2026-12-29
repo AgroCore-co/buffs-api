@@ -1,8 +1,9 @@
-import { BadRequestException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { eq, and, inArray, isNull } from 'drizzle-orm';
-import { usuariopropriedade, propriedade, usuario, endereco } from '../../../database/schema';
+import { usuariopropriedade, propriedade, usuario, endereco, usuarioorganizacao } from '../../../database/schema';
 
+import { contextoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
 import { Cargo, CargoFuncionario, ehCargoFuncionario, podeAdministrarCargo } from '../enums/cargo.enum';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -14,12 +15,15 @@ export class UsuarioPropriedadeRepositoryDrizzle {
   private async comPropriedadeAdministrada<T>(
     solicitante: string,
     idPropriedade: string,
-    executar: (tx: Transacao, cargo: Cargo, idEndereco: string | null) => Promise<T>,
+    executar: (tx: Transacao, cargo: Cargo, idEndereco: string | null, idOrganizacao: string) => Promise<T>,
   ): Promise<T> {
+    const escopo = contextoOrganizacao.getStore();
+    if (escopo?.idOrganizacao === null) throw new ForbiddenException('Nenhuma organização disponível.');
     return this.db.db.transaction(async tx => {
-      const [fazenda] = await tx.select({ dono: propriedade.idDono, endereco: propriedade.idEndereco })
+      const [fazenda] = await tx.select({ dono: propriedade.idDono, endereco: propriedade.idEndereco, idOrganizacao: propriedade.idOrganizacao })
         .from(propriedade)
-        .where(and(eq(propriedade.idPropriedade, idPropriedade), isNull(propriedade.deletedAt)))
+        .where(and(eq(propriedade.idPropriedade, idPropriedade), isNull(propriedade.deletedAt),
+          escopo?.idOrganizacao ? eq(propriedade.idOrganizacao, escopo.idOrganizacao) : undefined))
         .for('update');
       if (!fazenda) throw new NotFoundException('Propriedade não encontrada.');
       const [vinculo] = fazenda.dono === solicitante ? [] : await tx.select({ cargo: usuariopropriedade.cargo })
@@ -29,7 +33,7 @@ export class UsuarioPropriedadeRepositoryDrizzle {
       if (cargo !== Cargo.PROPRIETARIO && cargo !== Cargo.GERENTE) {
         throw new ForbiddenException('Sem permissão para administrar esta propriedade.');
       }
-      return executar(tx, cargo, fazenda.endereco);
+      return executar(tx, cargo, fazenda.endereco, fazenda.idOrganizacao);
     });
   }
 
@@ -39,7 +43,7 @@ export class UsuarioPropriedadeRepositoryDrizzle {
     dados: Omit<typeof usuario.$inferInsert, 'cargo'>,
     cargo: CargoFuncionario,
   ) {
-    return this.comPropriedadeAdministrada(solicitante, idPropriedade, async (tx, cargoSolicitante, enderecoDaFazenda) => {
+    return this.comPropriedadeAdministrada(solicitante, idPropriedade, async (tx, cargoSolicitante, enderecoDaFazenda, idOrganizacao) => {
       if (!ehCargoFuncionario(cargo) || !podeAdministrarCargo(cargoSolicitante, cargo)) {
         throw new ForbiddenException('Sem permissão para atribuir este cargo na propriedade.');
       }
@@ -49,8 +53,28 @@ export class UsuarioPropriedadeRepositoryDrizzle {
         if (!valido) throw new BadRequestException('Endereço indisponível para a propriedade do cadastro.');
       }
       const [perfil] = await tx.insert(usuario).values({ ...dados, cargo }).returning();
-      await tx.insert(usuariopropriedade).values({ idUsuario: perfil.idUsuario, idPropriedade, cargo });
+      await tx.insert(usuarioorganizacao).values({ idUsuario: perfil.idUsuario, idOrganizacao, cargo: 'MEMBRO' });
+      await tx.insert(usuariopropriedade).values({ idUsuario: perfil.idUsuario, idPropriedade, idOrganizacao, cargo });
       return perfil;
+    });
+  }
+
+  async vincularFuncionario(solicitante: string, idUsuario: string, idPropriedade: string, cargo: Cargo) {
+    if (!ehCargoFuncionario(cargo)) throw new BadRequestException('Cargo de funcionário inválido.');
+    if (solicitante === idUsuario) throw new ForbiddenException('Não é permitido administrar o próprio vínculo.');
+    await this.comPropriedadeAdministrada(solicitante, idPropriedade, async (tx, cargoSolicitante, _endereco, idOrganizacao) => {
+      if (!podeAdministrarCargo(cargoSolicitante, cargo)) {
+        throw new ForbiddenException('Sem permissão para atribuir este cargo na propriedade.');
+      }
+      const [membro] = await tx.select({ id: usuarioorganizacao.idUsuario }).from(usuarioorganizacao)
+        .where(and(eq(usuarioorganizacao.idUsuario, idUsuario), eq(usuarioorganizacao.idOrganizacao, idOrganizacao)))
+        .for('key share');
+      if (!membro) throw new NotFoundException('Membro não encontrado na organização da propriedade.');
+
+      const [vinculo] = await tx.insert(usuariopropriedade).values({ idUsuario, idPropriedade, idOrganizacao, cargo })
+        .onConflictDoNothing({ target: [usuariopropriedade.idUsuario, usuariopropriedade.idPropriedade] })
+        .returning({ id: usuariopropriedade.idUsuario });
+      if (!vinculo) throw new ConflictException('O funcionário já está vinculado à propriedade.');
     });
   }
 
@@ -81,11 +105,12 @@ export class UsuarioPropriedadeRepositoryDrizzle {
     });
   }
 
-  async listarCargosAtivos(idUsuario: string) {
+  async listarCargosAtivos(idUsuario: string, idOrganizacao?: string) {
     return this.db.db.select({ idPropriedade: usuariopropriedade.idPropriedade, cargo: usuariopropriedade.cargo })
       .from(usuariopropriedade)
       .innerJoin(propriedade, eq(propriedade.idPropriedade, usuariopropriedade.idPropriedade))
-      .where(and(eq(usuariopropriedade.idUsuario, idUsuario), isNull(propriedade.deletedAt)));
+      .where(and(eq(usuariopropriedade.idUsuario, idUsuario), isNull(propriedade.deletedAt),
+        idOrganizacao ? eq(propriedade.idOrganizacao, idOrganizacao) : undefined));
   }
 
   /**
@@ -103,12 +128,13 @@ export class UsuarioPropriedadeRepositoryDrizzle {
   }
 
   /** Lista os vínculos que ainda concedem acesso operacional. */
-  async listarPropriedadesAtivasPorUsuario(idUsuario: string): Promise<string[]> {
+  async listarPropriedadesAtivasPorUsuario(idUsuario: string, idOrganizacao?: string): Promise<string[]> {
     const resultado = await this.db.db
       .select({ idPropriedade: propriedade.idPropriedade })
       .from(usuariopropriedade)
       .innerJoin(propriedade, eq(propriedade.idPropriedade, usuariopropriedade.idPropriedade))
-      .where(and(eq(usuariopropriedade.idUsuario, idUsuario), isNull(propriedade.deletedAt)));
+      .where(and(eq(usuariopropriedade.idUsuario, idUsuario), isNull(propriedade.deletedAt),
+        idOrganizacao ? eq(propriedade.idOrganizacao, idOrganizacao) : undefined));
 
     return resultado.map(({ idPropriedade }) => idPropriedade);
   }

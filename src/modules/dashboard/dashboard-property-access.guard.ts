@@ -1,6 +1,8 @@
 import { CanActivate, ExecutionContext, Injectable, NotFoundException } from '@nestjs/common';
 import { AuthHelperService } from '../../core/services/auth-helper.service';
 
+import { contextoOrganizacao } from '../../core/organizacao/contexto-organizacao';
+
 @Injectable()
 export class DashboardPropertyAccessGuard implements CanActivate {
   constructor(private readonly authHelper: AuthHelperService) {}
@@ -10,7 +12,12 @@ export class DashboardPropertyAccessGuard implements CanActivate {
     const propriedadeId = request.params.id_propriedade;
     if (!propriedadeId) throw new NotFoundException('Propriedade não informada.');
     const userId = await this.authHelper.getUserId(request.user);
-    await this.authHelper.validatePropriedadeAccess(userId, propriedadeId);
+    const autorizar = () => this.authHelper.validatePropriedadeAccess(userId, propriedadeId);
+    if (request.organizacao) {
+      await contextoOrganizacao.run(request.organizacao, autorizar);
+    } else {
+      await autorizar();
+    }
     return true;
   }
 }

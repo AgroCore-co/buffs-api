@@ -78,7 +78,7 @@ Authorization: Bearer <access_token>
 
 - Autorizacao por cargo: PROPRIETARIO, GERENTE, FUNCIONARIO e VETERINARIO.
 
-- Escopo multi-tenant por propriedade em fluxos operacionais.
+- Escopo operacional por organização e propriedade. Use \`GET /organizacoes\` para consultar seus vínculos. Quando houver mais de um, informe \`X-Organizacao-Id\` nas rotas operacionais.
 
 - Validacao global com \`ValidationPipe\` (whitelist, forbidNonWhitelisted, transform).
 

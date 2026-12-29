@@ -16,11 +16,12 @@ export class EnderecoRepositoryDrizzle {
   /**
    * Cria um novo endereço
    */
-  async criar(createEnderecoDto: CreateEnderecoDto) {
+  async criar(createEnderecoDto: CreateEnderecoDto, idCriador: string) {
     try {
       const [result] = await this.databaseService.db
         .insert(endereco)
         .values({
+          idCriador,
           pais: createEnderecoDto.pais,
           estado: createEnderecoDto.estado,
           cidade: createEnderecoDto.cidade,

@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, HttpException } from '@nestjs/common';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { CreatePropriedadeDto } from './dto/create-propriedade.dto';
@@ -21,6 +21,7 @@ export class PropriedadeService {
       const novaPropriedade = await this.propriedadeRepo.criar(createPropriedadeDto, idDono);
       return formatDateFields(novaPropriedade);
     } catch (error) {
+      if (error instanceof HttpException && !(error instanceof InternalServerErrorException)) throw error;
       // Verifica erro de chave estrangeira (endereço não existe)
       if (error.message?.includes('foreign key')) {
         throw new BadRequestException(`O endereço com id ${createPropriedadeDto.idEndereco} não foi encontrado.`);
@@ -35,34 +36,15 @@ export class PropriedadeService {
    */
   async findAll(user: any) {
     const userId = await this.authHelper.getUserId(user);
-    this.logger.log(`[INICIO] Buscando propriedades do usuário ${userId}`);
-
+    let ids: string[];
     try {
-      // 1. Busca propriedades onde o usuário é DONO e FUNCIONÁRIO em paralelo
-      const [propriedadesComoDono, propriedadesComoFuncionario] = await Promise.all([
-        this.propriedadeRepo.buscarPropriedadesComoDono(userId),
-        this.propriedadeRepo.buscarPropriedadesComoFuncionario(userId),
-      ]);
-
-      // 3. Combina as propriedades (removendo duplicatas)
-      const propriedadesFuncionario = propriedadesComoFuncionario?.map((item: any) => item.propriedade) || [];
-      const todasPropriedades = [...(propriedadesComoDono || []), ...propriedadesFuncionario];
-
-      // Remove duplicatas pelo idPropriedade
-      const propriedadesUnicas = Array.from(new Map(todasPropriedades.map((p) => [p.idPropriedade, p])).values());
-
-      this.logger.log(`[SUCESSO] ${propriedadesUnicas.length} propriedades encontradas para o usuário ${userId}`);
-
-      const formattedPropriedades = formatDateFieldsArray(propriedadesUnicas);
-      return {
-        message: 'Propriedades recuperadas com sucesso',
-        total: formattedPropriedades.length,
-        propriedades: formattedPropriedades,
-      };
+      ids = await this.authHelper.getUserPropriedades(userId);
     } catch (error) {
-      this.logger.error(`[ERRO_GERAL] ${error.message}`);
-      throw error;
+      if (!(error instanceof NotFoundException)) throw error;
+      ids = [];
     }
+    const propriedades = formatDateFieldsArray(await this.propriedadeRepo.buscarPorIds(ids));
+    return { message: 'Propriedades recuperadas com sucesso', total: propriedades.length, propriedades };
   }
 
   /**
@@ -89,6 +71,7 @@ export class PropriedadeService {
     const userId = await this.authHelper.getUserId(user);
 
     // Verifica se o usuário é DONO da propriedade (apenas donos podem atualizar)
+    await this.authHelper.validatePropriedadeAccess(userId, id);
     const propriedade = await this.propriedadeRepo.buscarPropriedadeComoDono(id, userId);
 
     if (!propriedade) {
@@ -107,6 +90,7 @@ export class PropriedadeService {
     const userId = await this.authHelper.getUserId(user);
 
     // Verifica se o usuário é DONO da propriedade (apenas donos podem deletar)
+    await this.authHelper.validatePropriedadeAccess(userId, id);
     const propriedade = await this.propriedadeRepo.buscarPropriedadeComoDono(id, userId);
 
     if (!propriedade) {

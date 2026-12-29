@@ -17,6 +17,9 @@ import { AlertasModule } from './modules/alerta/alerta.module';
 import { DataIngestionModule } from './modules/data-ingestion/data-ingestion.module';
 import { SyncModule } from './modules/sync/sync.module';
 
+import { EscopoOrganizacaoModule } from './core/organizacao/escopo-organizacao.module';
+import { OrganizacaoModule } from './modules/organizacao/organizacao.module';
+
 @Module({
   imports: [
     ConfigModule.forRoot({ isGlobal: true }),
@@ -30,6 +33,8 @@ import { SyncModule } from './modules/sync/sync.module';
     ]),
     SupabaseModule,
     AuthModule,
+    EscopoOrganizacaoModule,
+    OrganizacaoModule,
     UsuarioModule,
     RebanhoModule,
     GestaoPropriedadeModule,

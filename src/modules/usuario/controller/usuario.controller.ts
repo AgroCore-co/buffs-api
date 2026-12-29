@@ -1,10 +1,14 @@
-import { Controller, Get, Body, Patch, Param, Delete, UseGuards, ParseUUIDPipe, Query } from '@nestjs/common';
+import { Controller, Get, Body, Patch, Param, Delete, UseGuards, ParseUUIDPipe, Post, Query } from '@nestjs/common';
 import { UsuarioService } from '../services/usuario.service';
 import { FuncionarioService } from '../services/funcionario.service';
 import { UpdateUsuarioDto, UpdateCargoDto } from '../dto';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { User } from '../../auth/decorators/user.decorator';
-import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth } from '@nestjs/swagger';
+import { ApiTags, ApiOperation, ApiResponse, ApiBearerAuth, OmitType } from '@nestjs/swagger';
+
+import { ForaDoEscopoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
+
+class VincularFuncionarioDto extends OmitType(UpdateCargoDto, ['idPropriedade'] as const) {}
 
 @ApiTags('Usuários')
 @ApiBearerAuth('JWT-auth')
@@ -19,6 +23,7 @@ export class UsuarioController {
   // ==================== USUÁRIO ROUTES ====================
 
   @Get('me')
+  @ForaDoEscopoOrganizacao()
   @ApiOperation({
     summary: 'Retorna o perfil do usuário logado',
     description: 'Busca e retorna o perfil de dados do usuário que está fazendo a requisição.',
@@ -61,6 +66,17 @@ export class UsuarioController {
   @ApiResponse({ status: 403, description: 'Acesso negado. Você não é proprietário desta propriedade.' })
   listarFuncionariosPorPropriedade(@Param('idPropriedade', ParseUUIDPipe) idPropriedade: string, @User('sub') authId: string) {
     return this.funcionarioService.listarFuncionariosPorPropriedade(idPropriedade, authId);
+  }
+
+  @Post('funcionarios/:idUsuario/propriedade/:idPropriedade')
+  @ApiOperation({ summary: 'Vincular um membro da organização a uma propriedade' })
+  vincularFuncionario(
+    @Param('idUsuario', ParseUUIDPipe) idUsuario: string,
+    @Param('idPropriedade', ParseUUIDPipe) idPropriedade: string,
+    @Body() dto: VincularFuncionarioDto,
+    @User('sub') authId: string,
+  ) {
+    return this.funcionarioService.vincularFuncionario(idUsuario, idPropriedade, dto.cargo, authId);
   }
 
   @Delete('funcionarios/:idUsuario/propriedade/:idPropriedade')

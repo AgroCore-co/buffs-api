@@ -61,8 +61,8 @@ Cria um endereço que será vinculado à propriedade no próximo passo.
   })
   @ApiResponse({ status: 400, description: 'Dados inválidos (CEP inválido, estado com formato incorreto, etc).' })
   @ApiResponse({ status: 401, description: 'Não autorizado. Token JWT ausente ou inválido.' })
-  create(@Body() createEnderecoDto: CreateEnderecoDto) {
-    return this.enderecoService.create(createEnderecoDto);
+  create(@Body() createEnderecoDto: CreateEnderecoDto, @User('sub') authId: string) {
+    return this.enderecoService.create(createEnderecoDto, authId);
   }
 
   @Get()

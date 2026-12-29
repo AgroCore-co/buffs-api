@@ -7,6 +7,8 @@ import { SignInDto, RefreshDto, SignUpProprietarioDto, SignUpFuncionarioDto } fr
 import { SupabaseAuthGuard } from './guards/auth.guard';
 import { User } from './decorators/user.decorator';
 
+import { ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
+
 @ApiTags('Autenticação')
 @Controller('auth')
 @UseGuards(ThrottlerGuard)
@@ -131,6 +133,7 @@ Se a gravação local falhar após o cadastro no Supabase Auth, a API tenta remo
   }
 
   @Post('signout')
+  @ForaDoEscopoOrganizacao()
   @ApiBearerAuth('JWT-auth')
   @UseGuards(SupabaseAuthGuard)
   @ApiOperation({

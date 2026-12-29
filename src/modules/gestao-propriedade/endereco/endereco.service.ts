@@ -16,9 +16,10 @@ export class EnderecoService {
     private readonly logger: LoggerService,
   ) {}
 
-  async create(createEnderecoDto: CreateEnderecoDto) {
+  async create(createEnderecoDto: CreateEnderecoDto, authId: string) {
+    const idCriador = await this.authHelper.getUserId({ sub: authId });
     try {
-      const novoEndereco = await this.enderecoRepo.criar(createEnderecoDto);
+      const novoEndereco = await this.enderecoRepo.criar(createEnderecoDto, idCriador);
       return formatDateFields(novoEndereco);
     } catch (error) {
       this.logger.logError(error, { module: 'Endereco', method: 'create' });

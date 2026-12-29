@@ -30,6 +30,7 @@ export class AuthFacadeService {
    * Fluxo atômico: se qualquer etapa falhar, rollback é automático
    */
   async registerProprietario(dto: SignUpProprietarioDto) {
+    if (dto.idEndereco) throw new BadRequestException('Cadastre o endereço após autenticar seu perfil.');
     this.logger.log('[AuthFacade] Iniciando registro de proprietário', { email: dto.email });
 
     // 1. Verificar se usuário já existe no banco

@@ -4,6 +4,7 @@ import { UsuarioRepositoryDrizzle } from '../../modules/usuario/repositories/usu
 import { UsuarioPropriedadeRepositoryDrizzle } from '../../modules/usuario/repositories/usuario-propriedade.repository.drizzle';
 import { PropriedadeRepositoryHelper } from '../../modules/usuario/repositories/helper/propriedade.repository.helper';
 
+import { contextoOrganizacao } from '../organizacao/contexto-organizacao';
 import { Cargo, ehCargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 
 /**
@@ -42,9 +43,12 @@ export class AuthHelperService {
   }
 
   async getCargosPorPropriedade(userId: string): Promise<Map<string, Cargo>> {
+    const contexto = contextoOrganizacao.getStore();
+    if (contexto?.idOrganizacao === null) return new Map();
+    const organizacao = contexto?.idOrganizacao ?? undefined;
     const [propriedades, vinculos] = await Promise.all([
-      this.propriedadeHelper.listarPorDono(userId),
-      this.usuarioPropriedadeRepository.listarCargosAtivos(userId),
+      this.propriedadeHelper.listarPorDono(userId, organizacao),
+      this.usuarioPropriedadeRepository.listarCargosAtivos(userId, organizacao),
     ]);
     const cargos = new Map<string, Cargo>();
     for (const vinculo of vinculos) {
@@ -66,10 +70,14 @@ export class AuthHelperService {
 
   /** Consulta apenas propriedades ativas e reflete alterações de vínculos sem cache. */
   async getUserPropriedades(userId: string): Promise<string[]> {
-    const [comoDono, comoFuncionario] = await Promise.all([
-      this.propriedadeHelper.listarPorDono(userId),
-      this.usuarioPropriedadeRepository.listarPropriedadesAtivasPorUsuario(userId),
-    ]);
+    const contexto = contextoOrganizacao.getStore();
+    const organizacao = contexto?.idOrganizacao ?? undefined;
+    const [comoDono, comoFuncionario] = contexto?.idOrganizacao === null
+      ? [[], []]
+      : await Promise.all([
+        this.propriedadeHelper.listarPorDono(userId, organizacao),
+        this.usuarioPropriedadeRepository.listarPropriedadesAtivasPorUsuario(userId, organizacao),
+      ]);
     const propriedades = [...new Set([...comoDono, ...comoFuncionario])];
 
     if (propriedades.length === 0) {
