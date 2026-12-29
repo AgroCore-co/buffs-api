@@ -1,0 +1,115 @@
+name: Publicar backend no ambiente de teste
+
+on:
+  push:
+    branches: [deploy/teste]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buffs-backend-ec2-teste
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Conferir destino e migração antes da publicação
+        uses: appleboy/ssh-action@v1.0.3
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: ${{ secrets.EC2_SSH_PORT }}
+          script: |
+            set -eu
+            docker exec -i buffs-api node <<'JS'
+            const { Client } = require('pg');
+            async function verificar() {
+              const projeto = 'snvnrhebdsrgoknsmrnp';
+              const auth = new URL(process.env.SUPABASE_URL);
+              const banco = new URL(process.env.DATABASE_URL);
+              const direto = banco.hostname === 'db.' + projeto + '.supabase.co';
+              const pooler = banco.hostname.endsWith('.pooler.supabase.com') &&
+                decodeURIComponent(banco.username).endsWith('.' + projeto);
+              if (auth.hostname !== projeto + '.supabase.co' || !(direto || pooler)) {
+                throw new Error('A EC2 não está configurada para o projeto Supabase de teste.');
+              }
+              const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000 });
+              try {
+                await client.connect();
+                await client.query('SELECT id_organizacao FROM public.propriedade LIMIT 0');
+                await client.query('SELECT id_organizacao FROM public.usuarioorganizacao LIMIT 0');
+                console.log('Banco de teste e migração 0008 confirmados.');
+              } finally {
+                await client.end();
+              }
+            }
+            verificar().catch(error => {
+              console.error(error.code ?? error.message);
+              process.exitCode = 1;
+            });
+            JS
+
+      - name: Criar imagem do backend
+        run: |
+          docker build --label "org.opencontainers.image.revision=$GITHUB_SHA" -t "buffs-api:$GITHUB_SHA" .
+          docker save "buffs-api:$GITHUB_SHA" | gzip > "buffs-api-$GITHUB_SHA.tar.gz"
+
+      - name: Transferir imagem para EC2
+        uses: appleboy/scp-action@v0.1.7
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: ${{ secrets.EC2_SSH_PORT }}
+          source: buffs-api-${{ github.sha }}.tar.gz
+          target: /home/ec2-user/
+
+      - name: Atualizar somente o backend e verificar a versão
+        uses: appleboy/ssh-action@v1.0.3
+        env:
+          REVISAO: ${{ github.sha }}
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          port: ${{ secrets.EC2_SSH_PORT }}
+          envs: REVISAO
+          script: |
+            set -eu
+            cd /home/ec2-user/buffs-api
+            test -f .env
+            test -f infra/docker-compose.prod.yml
+            substituir_api() {
+              if command -v docker-compose >/dev/null 2>&1; then
+                docker-compose -f infra/docker-compose.prod.yml up -d --no-deps --no-build buffs-api
+              else
+                docker compose -f infra/docker-compose.prod.yml up -d --no-deps --no-build buffs-api
+              fi
+            }
+            imagem_anterior=$(docker inspect --format '{{.Image}}' buffs-api)
+            arquivo="/home/ec2-user/buffs-api-$REVISAO.tar.gz"
+            docker load -i "$arquivo"
+            rm "$arquivo"
+            docker tag "buffs-api:$REVISAO" buffs-api:latest
+            if substituir_api; then
+              for tentativa in $(seq 1 12); do
+                revisao_atual=$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' buffs-api 2>/dev/null || true)
+                if [ "$revisao_atual" = "$REVISAO" ] &&
+                   curl -fsS --max-time 3 http://localhost:3001/health >/dev/null &&
+                   [ "$(curl -sS --max-time 3 -o /dev/null -w '%{http_code}' http://localhost:3001/organizacoes)" = 401 ]; then
+                  echo "Backend publicado e verificado na revisão $REVISAO."
+                  exit 0
+                fi
+                sleep 5
+              done
+            fi
+            docker tag "$imagem_anterior" buffs-api:latest
+            substituir_api
+            echo 'A nova revisão falhou na verificação e a imagem anterior foi restaurada.'
+            exit 1
