@@ -18,7 +18,7 @@ CREATE ROLE authenticator NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE legado NOLOGIN;
 GRANT legado TO authenticated;
-CREATE TABLE propriedade (id_propriedade uuid PRIMARY KEY);
+CREATE TABLE propriedade (id_propriedade uuid PRIMARY KEY, id_dono uuid, nome text, deleted_at timestamptz);
 CREATE TABLE grupo (id_grupo uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE lote (id_lote uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid);
 CREATE TABLE industria (id_industria uuid PRIMARY KEY, id_propriedade uuid);
@@ -38,10 +38,10 @@ CREATE TABLE dadosreproducao (id_reproducao uuid PRIMARY KEY, id_propriedade uui
 CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid, id_medicao uuid);
 CREATE TABLE alimregistro (id_registro uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_aliment_def uuid);
 CREATE TABLE estoqueleite (id_estoque uuid PRIMARY KEY, id_propriedade uuid);
-CREATE TABLE dadoszootecnicos (id_zootec uuid PRIMARY KEY);
+CREATE TABLE dadoszootecnicos (id_zootec uuid PRIMARY KEY, id_bufalo uuid REFERENCES bufalo);
 CREATE TABLE endereco (id_endereco uuid PRIMARY KEY);
 CREATE TABLE raca (id_raca uuid PRIMARY KEY);
-CREATE TABLE usuario (id_usuario uuid PRIMARY KEY);
+CREATE TABLE usuario (id_usuario uuid PRIMARY KEY, cargo varchar);
 CREATE TABLE usuariopropriedade (id_usuario uuid, id_propriedade uuid, PRIMARY KEY(id_usuario, id_propriedade));
 CREATE TABLE etl_jobs (id uuid PRIMARY KEY);
 CREATE TABLE fora_da_lista (id uuid PRIMARY KEY);
@@ -59,6 +59,7 @@ INSERT INTO ciclolactacao VALUES
   ('e0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001');
 SQL
 
+"${psql[@]}" < "$root/drizzle/0004_cargos-por-propriedade.sql"
 "${psql[@]}" < "$root/drizzle/0005_integridade-vinculos-propriedade.sql"
 
 "${psql[@]}" <<'SQL'
@@ -168,7 +169,7 @@ DO $$ BEGIN
   EXCEPTION WHEN insufficient_privilege THEN NULL;
   END;
 END $$;
-INSERT INTO usuariopropriedade VALUES (gen_random_uuid(), '00000000-0000-4000-8000-000000000001');
+INSERT INTO usuariopropriedade VALUES (gen_random_uuid(), '00000000-0000-4000-8000-000000000001', 'FUNCIONARIO');
 DELETE FROM usuariopropriedade;
 UPDATE bufalo SET brinco = brinco;
 INSERT INTO dadossanitarios VALUES (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001',null);
@@ -239,6 +240,132 @@ DO $$ BEGIN
 END $$;
 SQL
 echo 'Regressões de integridade, RLS e privilégios aprovadas.'
+
+# Exercita as políticas de organizações sobre o mesmo schema das fases anteriores.
+"${psql[@]}" <<'SQL'
+INSERT INTO usuario (id_usuario,cargo) VALUES
+  ('10000000-0000-4000-8000-000000000001','PROPRIETARIO'),
+  ('10000000-0000-4000-8000-000000000002','PROPRIETARIO'),
+  ('10000000-0000-4000-8000-000000000003','VETERINARIO');
+INSERT INTO propriedade (id_propriedade,id_dono,nome) VALUES
+  ('00000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000001','A'),
+  ('00000000-0000-4000-8000-000000000002','10000000-0000-4000-8000-000000000002','B'),
+  ('00000000-0000-4000-8000-000000000003','10000000-0000-4000-8000-000000000001','A sem vínculo');
+INSERT INTO usuariopropriedade VALUES
+  ('10000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000001','VETERINARIO'),
+  ('10000000-0000-4000-8000-000000000003','00000000-0000-4000-8000-000000000002','VETERINARIO');
+DELETE FROM dadossanitarios;
+INSERT INTO dadosreproducao (id_reproducao,id_propriedade,id_bufala) VALUES
+  (gen_random_uuid(),'00000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001'),
+  (gen_random_uuid(),'00000000-0000-4000-8000-000000000002','b0000000-0000-4000-8000-000000000002'),
+  (gen_random_uuid(),'00000000-0000-4000-8000-000000000003',NULL);
+INSERT INTO materialgenetico SELECT gen_random_uuid(), id_propriedade, id_bufala FROM dadosreproducao;
+INSERT INTO dadossanitarios (id_sanit,id_bufalo,id_medicao) VALUES
+  (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001','c0000000-0000-4000-8000-000000000001'),
+  (gen_random_uuid(),'b0000000-0000-4000-8000-000000000002','c0000000-0000-4000-8000-000000000002');
+INSERT INTO dadoszootecnicos VALUES
+  (gen_random_uuid(),'b0000000-0000-4000-8000-000000000001'),
+  (gen_random_uuid(),'b0000000-0000-4000-8000-000000000002'),
+  (gen_random_uuid(),NULL);
+SQL
+
+"${psql[@]}" < "$root/drizzle/0008_organizacoes-e-vinculos.sql"
+"${psql[@]}" < "$root/drizzle/0009_rls-rebanho.sql"
+"${psql[@]}" < "$root/drizzle/0010_rls-reproducao-saude-zootecnia.sql"
+
+"${psql[@]}" <<'SQL'
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  animal_a uuid := 'b0000000-0000-4000-8000-000000000001';
+  animal_b uuid := 'b0000000-0000-4000-8000-000000000002';
+  med_a uuid := 'c0000000-0000-4000-8000-000000000001';
+  med_b uuid := 'c0000000-0000-4000-8000-000000000002';
+  tabela text;
+  total integer;
+  vacina uuid := gen_random_uuid();
+BEGIN
+  FOREACH tabela IN ARRAY ARRAY['dadosreproducao','materialgenetico','dadossanitarios','medicacoes','dadoszootecnicos'] LOOP
+    EXECUTE format('SELECT count(*) FROM %I', tabela) INTO total;
+    IF total <> 0 THEN RAISE EXCEPTION 'Acesso a % sem escopo', tabela; END IF;
+  END LOOP;
+
+  PERFORM set_config('buffs.usuario_id', '10000000-0000-4000-8000-000000000003', true);
+  PERFORM set_config('buffs.organizacao_id', (SELECT id_organizacao FROM propriedade WHERE id_propriedade = a)::text, true);
+  FOREACH tabela IN ARRAY ARRAY['dadosreproducao','materialgenetico','dadossanitarios','medicacoes'] LOOP
+    EXECUTE format('SELECT count(*) FROM %I WHERE id_propriedade = $1', tabela) INTO total USING a;
+    IF total <> 1 THEN RAISE EXCEPTION 'Escopo legítimo indisponível em %', tabela; END IF;
+    EXECUTE format('SELECT count(*) FROM %I WHERE id_propriedade <> $1', tabela) INTO total USING a;
+    IF total <> 0 THEN RAISE EXCEPTION 'Escopo externo visível em %', tabela; END IF;
+    BEGIN
+      IF tabela = 'dadossanitarios' THEN
+        UPDATE dadossanitarios SET id_bufalo = animal_b;
+      ELSE
+        EXECUTE format('UPDATE %I SET id_propriedade = $1', tabela) USING b;
+      END IF;
+      RAISE EXCEPTION 'Transferência entre organizações aceita em %', tabela;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+  IF (SELECT count(*) FROM dadoszootecnicos) <> 1 OR NOT EXISTS (SELECT FROM dadoszootecnicos WHERE id_bufalo = animal_a) THEN
+    RAISE EXCEPTION 'O escopo zootécnico deve vir do animal';
+  END IF;
+
+  INSERT INTO dadosreproducao (id_reproducao,id_propriedade,id_bufala) VALUES (gen_random_uuid(),a,animal_a);
+  INSERT INTO dadossanitarios (id_sanit,id_bufalo,id_medicao) VALUES (vacina,animal_a,med_a);
+  IF NOT EXISTS (SELECT FROM dadossanitarios WHERE id_sanit = vacina AND id_propriedade = a) THEN
+    RAISE EXCEPTION 'Vacinação legítima precisa herdar o escopo do animal';
+  END IF;
+  BEGIN
+    INSERT INTO dadossanitarios VALUES (gen_random_uuid(),animal_b,med_b,a);
+    RAISE EXCEPTION 'O id informado não pode dar acesso a animal de outra organização';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO dadossanitarios (id_sanit,id_bufalo,id_medicao) VALUES (gen_random_uuid(),animal_a,med_b);
+    RAISE EXCEPTION 'A vacinação aceitou medicação de outra propriedade';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  INSERT INTO dadoszootecnicos VALUES (gen_random_uuid(),animal_a);
+  BEGIN
+    INSERT INTO dadoszootecnicos VALUES (gen_random_uuid(),animal_b);
+    RAISE EXCEPTION 'Pesagem de outra organização aceita';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE dadoszootecnicos SET id_bufalo = animal_b;
+    RAISE EXCEPTION 'Pesagem transferida para animal de outra organização';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  PERFORM set_config('buffs.usuario_id', '', true);
+  PERFORM set_config('buffs.organizacao_id', '', true);
+  PERFORM set_config('buffs.job_propriedade_id', b::text, true);
+  FOREACH tabela IN ARRAY ARRAY['dadosreproducao','materialgenetico','dadossanitarios','medicacoes'] LOOP
+    EXECUTE format('SELECT count(*) FROM %I', tabela) INTO total;
+    IF total <> 1 THEN RAISE EXCEPTION 'Job não manteve o escopo em %', tabela; END IF;
+    EXECUTE format('SELECT count(*) FROM %I WHERE id_propriedade = $1', tabela) INTO total USING b;
+    IF total <> 1 THEN RAISE EXCEPTION 'Job acessou escopo errado em %', tabela; END IF;
+  END LOOP;
+  IF (SELECT count(*) FROM dadoszootecnicos) <> 1 OR NOT EXISTS (SELECT FROM dadoszootecnicos WHERE id_bufalo = animal_b) THEN
+    RAISE EXCEPTION 'Job ultrapassou o escopo zootécnico';
+  END IF;
+  PERFORM set_config('buffs.job_propriedade_id', a::text, true);
+  IF EXISTS (SELECT FROM materialgenetico WHERE id_propriedade <> a) THEN
+    RAISE EXCEPTION 'Job acessou outra propriedade da mesma organização';
+  END IF;
+END
+$$;
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM dadoszootecnicos) OR EXISTS (SELECT FROM dadossanitarios) THEN
+    RAISE EXCEPTION 'O contexto permaneceu após encerrar a transação';
+  END IF;
+END $$;
+RESET SESSION AUTHORIZATION;
+SQL
+echo 'Regressões de RLS por organização em reprodução, vacinação e zootecnia aprovadas.'
 
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'

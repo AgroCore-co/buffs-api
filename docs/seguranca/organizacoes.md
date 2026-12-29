@@ -21,6 +21,14 @@ A migração `0009_rls-rebanho.sql` adiciona políticas de leitura e escrita em 
 - Os jobs de alertas e maturidade recebem escopo de uma única propriedade por transação. Consultas do papel da API sem contexto recebem zero linhas nas três tabelas protegidas.
 - Consultas avulsas usam transações curtas. Transações explícitas mantêm a atomicidade, e o contexto do PostgreSQL é descartado ao fim de cada transação, inclusive em rollback. As demais tabelas operacionais continuam sob autorização do NestJS e as políticas por papel da API.
 
-Para reverter a `0009` no PostgreSQL local, remova a política `buffs_api_escopo_rebanho` das três tabelas e depois remova a função `public.buffs_acesso_rebanho(uuid)`, na mesma transação.
+Para reverter a `0009` no PostgreSQL local, reverta primeiro a `0010`, se estiver aplicada. Em seguida, remova a política `buffs_api_escopo_rebanho` das três tabelas e depois remova a função `public.buffs_acesso_rebanho(uuid)`, na mesma transação.
 
 A suíte com `BUFFS_TEST_DATABASE_URL` apontando para um PostgreSQL descartável aplica a migração em um esquema de teste. Ela verifica requisições HTTP, operações SQL com o papel restrito e reutilização de uma conexão após sucesso e rollback.
+
+## RLS em reprodução, vacinação e zootecnia
+
+Aplique `0010_rls-reproducao-saude-zootecnia.sql` após a `0009` no PostgreSQL local. A política cobre coberturas, material genético, eventos sanitários e medicações. Como a vacinação usa as tabelas sanitárias compartilhadas, os demais tratamentos recebem o mesmo isolamento.
+
+Nos dados zootécnicos, a propriedade continua vindo do animal. A política consulta o búfalo sob o RLS do rebanho. Registros sem animal acessível ficam invisíveis ao papel da API. As políticas também preservam o escopo de uma propriedade nos jobs de alertas.
+
+Para reverter a `0010`, remova a política `buffs_api_escopo_propriedade` das cinco tabelas e renomeie `public.buffs_acesso_propriedade(uuid)` de volta para `buffs_acesso_rebanho`, na mesma transação.

@@ -11,6 +11,7 @@ import { readFileSync } from 'fs';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
+import { getTableConfig } from 'drizzle-orm/pg-core';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { contextoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
 import { EscopoOrganizacaoService } from '../../../core/organizacao/escopo-organizacao.service';
@@ -34,6 +35,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   let orgA: string;
   let orgB: string;
   let urlApi: URL;
+  const animalB = randomUUID(), coberturaB = randomUUID(), materialB = randomUUID();
+  const vacinaB = randomUUID(), medicacaoB = randomUUID(), pesagemB = randomUUID();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -58,7 +61,6 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         id_endereco uuid, cnpj varchar, p_abcb boolean, tipo_manejo varchar,
         created_at timestamptz, updated_at timestamptz, deleted_at timestamptz
       );
-      CREATE TABLE bufalo (id_propriedade uuid REFERENCES propriedade);
       CREATE TABLE grupo (
         id_propriedade uuid REFERENCES propriedade, id_grupo uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         nome_grupo varchar, color varchar
@@ -74,6 +76,11 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         created_at timestamptz, PRIMARY KEY (id_usuario, id_propriedade)
       );
     `);
+    for (const tabela of [schema.bufalo, schema.dadosreproducao, schema.materialgenetico, schema.dadossanitarios, schema.medicacoes, schema.dadoszootecnicos]) {
+      const { name, columns } = getTableConfig(tabela);
+      const ddl = columns.map(coluna => '"' + coluna.name + '" ' + coluna.getSQLType()).join(', ');
+      await pool.query('CREATE TABLE "' + name + '" (' + ddl + ')');
+    }
     await pool.query(
       "INSERT INTO usuario (id_usuario,auth_id,cargo) VALUES ($1,'auth-dono-a','PROPRIETARIO'),($2,'auth-dono-b','PROPRIETARIO'),($3,'auth-gerente','GERENTE'),($4,'auth-funcionario','VETERINARIO')",
       [donoA, donoB, gerente, funcionario],
@@ -92,6 +99,12 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       GRANT SELECT, UPDATE ON endereco TO buffs_api;
       GRANT SELECT, INSERT, UPDATE ON propriedade TO buffs_api;
       GRANT SELECT, INSERT, UPDATE ON bufalo, grupo, lote TO buffs_api;
+      GRANT SELECT ON dadosreproducao, materialgenetico, dadossanitarios, medicacoes, dadoszootecnicos TO buffs_api;
+      CREATE POLICY buffs_api_operacao ON dadosreproducao TO buffs_api USING (true);
+      CREATE POLICY buffs_api_operacao ON materialgenetico TO buffs_api USING (true);
+      CREATE POLICY buffs_api_operacao ON dadossanitarios TO buffs_api USING (true);
+      CREATE POLICY buffs_api_operacao ON medicacoes TO buffs_api USING (true);
+      CREATE POLICY buffs_api_operacao ON dadoszootecnicos TO buffs_api USING (true);
       ALTER TABLE bufalo ENABLE ROW LEVEL SECURITY;
       ALTER TABLE grupo ENABLE ROW LEVEL SECURITY;
       ALTER TABLE lote ENABLE ROW LEVEL SECURITY;
@@ -99,11 +112,22 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       CREATE POLICY buffs_api_operacao ON grupo TO buffs_api USING (true) WITH CHECK (true);
       CREATE POLICY buffs_api_operacao ON lote TO buffs_api USING (true) WITH CHECK (true);
     `);
-    await pool.query("INSERT INTO bufalo VALUES ($1),($2),($3),($4),(null)", [fazendaA, fazendaB, fazendaRollback, removida]);
+    await pool.query('INSERT INTO bufalo (id_propriedade, id_bufalo) VALUES ($1,gen_random_uuid()),($2,$5),($3,gen_random_uuid()),($4,gen_random_uuid()),(null,gen_random_uuid())',
+      [fazendaA, fazendaB, fazendaRollback, removida, animalB]);
+    await pool.query('INSERT INTO dadosreproducao (id_reproducao,id_propriedade,id_bufala,dt_evento) VALUES ($1,$2,$3,now())',
+      [coberturaB, fazendaB, animalB]);
+    await pool.query("INSERT INTO medicacoes (id_medicacao,id_propriedade,tipo_tratamento,medicacao) VALUES ($1,$2,'VACINACAO','Vacina B')",
+      [medicacaoB, fazendaB]);
+    await pool.query('INSERT INTO dadossanitarios (id_sanit,id_propriedade,id_bufalo,id_medicao,dt_aplicacao) VALUES ($1,$2,$3,$4,now())',
+      [vacinaB, fazendaB, animalB, medicacaoB]);
+    await pool.query('INSERT INTO materialgenetico (id_material,id_propriedade,id_bufalo_origem) VALUES ($1,$2,$3)', [materialB, fazendaB, animalB]);
+    await pool.query('INSERT INTO dadoszootecnicos (id_zootec,id_bufalo,dt_registro) VALUES ($1,$2,now())', [pesagemB, animalB]);
     await pool.query("INSERT INTO grupo(id_propriedade) VALUES ($1),($2)", [fazendaA, fazendaB]);
     await pool.query("INSERT INTO lote(id_propriedade, nome_lote) VALUES ($1,'Lote A'),($2,'Lote B')", [fazendaA, fazendaB]);
     const migracaoRls = readFileSync('drizzle/0009_rls-rebanho.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRls);
+    const migracaoRlsDominios = readFileSync('drizzle/0010_rls-reproducao-saude-zootecnia.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoRlsDominios);
     urlApi = new URL(url!);
     urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
     const db = { db: drizzle(pool, { schema }) } as any;
@@ -236,6 +260,31 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       expect(await organizacoes.listarDoUsuario(novoDono)).toEqual([
         { idOrganizacao: criada.idOrganizacao, nome: dadosPropriedade.nome, cargo: 'ADMIN' },
       ]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it.each([
+    ['cobertura', coberturaB],
+    ['material-genetico', materialB],
+    ['vacinacao', vacinaB],
+    ['medicamentos', medicacaoB],
+    ['dados-zootecnicos', pesagemB],
+  ])('restringe a rota %s à organização selecionada', async (caminho, id) => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const bearer = 'Bearer ' + sign({ sub: 'auth-funcionario' }, segredo);
+      const url = '/' + caminho + '/' + id;
+      await api.get(url).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200);
+      await api.get(url).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
     } finally {
       await app.close();
     }
