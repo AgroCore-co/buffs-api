@@ -98,7 +98,7 @@ export class AuthService {
    * ⚠️ NÃO cria perfil no banco - use AuthFacadeService para fluxo completo
    */
   async signUp(email: string, password: string, metadata?: any) {
-    const { data, error } = await this.supabase.getClient().auth.signUp({
+    const { data, error } = await this.supabase.createAuthClient().auth.signUp({
       email,
       password,
       options: {
@@ -136,7 +136,7 @@ export class AuthService {
   }
 
   async signIn(email: string, password: string) {
-    const { data, error } = await this.supabase.getClient().auth.signInWithPassword({
+    const { data, error } = await this.supabase.createAuthClient().auth.signInWithPassword({
       email,
       password,
     });
@@ -164,7 +164,7 @@ export class AuthService {
   }
 
   async refresh(refreshToken: string) {
-    const { data, error } = await this.supabase.getClient().auth.refreshSession({
+    const { data, error } = await this.supabase.createAuthClient().auth.refreshSession({
       refresh_token: refreshToken,
     });
 
@@ -191,7 +191,7 @@ export class AuthService {
   }
 
   async signOut(accessToken: string) {
-    const { error } = await this.supabase.getAdminClient().auth.admin.signOut(accessToken);
+    const { error } = await this.supabase.getAdminClient().auth.admin.signOut(accessToken, 'local');
 
     if (error) {
       if (this.isSupabaseNetworkError(error)) {

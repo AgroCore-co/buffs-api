@@ -4,9 +4,9 @@ import { createClient, SupabaseClient } from '@supabase/supabase-js';
 
 @Injectable()
 export class SupabaseService {
-  private supabaseUrl: string;
-  private supabaseKey: string;
-  private adminSupabase: SupabaseClient;
+  private readonly supabaseUrl: string;
+  private readonly supabaseKey: string;
+  private readonly adminSupabase: SupabaseClient;
 
   constructor(private readonly configService: ConfigService) {
     const supabaseUrl = this.configService.get<string>('SUPABASE_URL');
@@ -33,7 +33,7 @@ export class SupabaseService {
     });
   }
 
-  getClient(): SupabaseClient {
+  createAuthClient(): SupabaseClient {
     // Cada operação de autenticação recebe seu próprio estado de sessão.
     return createClient(this.supabaseUrl, this.supabaseKey, {
       auth: { autoRefreshToken: false, persistSession: false, detectSessionInUrl: false },
