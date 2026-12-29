@@ -195,7 +195,8 @@ export class AlertasScheduler implements OnModuleInit {
       for (const prop of propriedades) {
         try {
           await executarComLockAgendamento(this.databaseService.getPool(), `alertas:${horario}:${prop.id_propriedade}`, async () => {
-            const alertas = await callback(prop.id_propriedade);
+            const alertas = await this.databaseService.executarJobNaPropriedade(prop.id_propriedade,
+              () => callback(prop.id_propriedade));
             totalAlertas += alertas;
             if (alertas > 0) this.logger.log(`Propriedade ${prop.id_propriedade} com ${alertas} alertas criados.`);
           });

@@ -18,7 +18,10 @@ describe('Agendamento de maturidade por propriedade', () => {
       })),
       release: jest.fn(),
     };
-    const database = { getPool: () => ({ connect: () => cliente }) };
+    const database = {
+      getPool: () => ({ connect: () => cliente }),
+      executarJobNaPropriedade: jest.fn((_id: string, executar: () => Promise<unknown>) => executar()),
+    };
     const scheduler = new BufaloScheduler(repositorio as any, maturidade as any, database as any);
     await scheduler.handleMaturityUpdate();
     expect(repositorio.paginaParaMaturidade.mock.calls).toEqual([
@@ -31,6 +34,8 @@ describe('Agendamento de maturidade por propriedade', () => {
       ['maturidade:fazenda-a'], ['maturidade:fazenda-a'], ['maturidade:fazenda-b'], ['maturidade:fazenda-b'],
     ]);
     expect(cliente.release).toHaveBeenCalledTimes(2);
+    expect(database.executarJobNaPropriedade.mock.calls.map(([id]) => id))
+      .toEqual(['fazenda-a', 'fazenda-b']);
   });
 
   it('não processa propriedade quando outra instância segura o lock', async () => {

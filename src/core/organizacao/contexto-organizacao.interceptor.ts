@@ -1,15 +1,18 @@
 import { CallHandler, ExecutionContext, Injectable, NestInterceptor } from '@nestjs/common';
-import { Observable } from 'rxjs';
+import { defer, lastValueFrom } from 'rxjs';
+import { DatabaseService } from '../database/database.service';
 import { ContextoOrganizacao, contextoOrganizacao } from './contexto-organizacao';
 
 @Injectable()
 export class ContextoOrganizacaoInterceptor implements NestInterceptor {
+  constructor(private readonly database: DatabaseService) {}
+
   intercept(context: ExecutionContext, next: CallHandler) {
     const { organizacao } = context.switchToHttp().getRequest<{ organizacao?: ContextoOrganizacao }>();
     if (!organizacao) return next.handle();
 
-    return new Observable(subscriber =>
-      contextoOrganizacao.run(organizacao, () => next.handle().subscribe(subscriber)),
-    );
+    return defer(() => contextoOrganizacao.run(organizacao, () =>
+      this.database.executarComoUsuario(organizacao, () => lastValueFrom(next.handle(), { defaultValue: undefined })),
+    ));
   }
 }

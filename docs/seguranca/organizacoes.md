@@ -5,10 +5,22 @@
 - O cargo de organização controla sua administração. O acesso às operações de cada fazenda continua baseado na propriedade e no cargo local. A primeira propriedade de uma conta sem organização cria o vínculo administrativo na mesma transação.
 - `GET /organizacoes/membros` e `DELETE /organizacoes/membros/:idUsuario` exigem administração da organização selecionada. O desligamento de um membro remove seus vínculos com as fazendas daquela organização. A identidade da conta e os vínculos nas demais organizações são preservados.
 - O cadastro de funcionário cria o vínculo com a organização e com sua propriedade. O titular ou gerente autorizado pode vincular um membro da mesma organização a uma fazenda em `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, enviando o `cargo` da fazenda no corpo. Gerentes podem atribuir cargos de funcionário e veterinário.
-- A seleção e a autorização por organização ocorrem no NestJS. O PostgreSQL mantém o RLS por papel da API e verifica, por chaves estrangeiras compostas, a consistência entre organização, proprietário, membros e fazendas. Transferências de fazendas entre organizações são rejeitadas pelo banco.
+- A seleção e a autorização por organização ocorrem no NestJS. O PostgreSQL verifica, por chaves estrangeiras compostas, a consistência entre organização, proprietário, membros e fazendas. Transferências de fazendas entre organizações são rejeitadas pelo banco.
 
 ## Migração 0008
 
-Aplique `drizzle/0008_organizacoes-e-vinculos.sql` com o papel de migrações, após a `0007`. Coordene com a publicação da versão do backend que já grava os vínculos obrigatórios. Cada dono recebe uma organização para suas fazendas e os cargos locais existentes são preservados. Fazendas sem dono são agrupadas individualmente, com os vínculos legados que já existiam.
+Aplique `drizzle/0008_organizacoes-e-vinculos.sql` com o papel de migrações, após a `0007`. Inicie localmente a versão do backend que grava os vínculos obrigatórios. Cada dono recebe uma organização para suas fazendas e os cargos locais existentes são preservados. Fazendas sem dono são agrupadas individualmente, com os vínculos legados que já existiam.
 
 O endereço de uma nova propriedade deve ter sido cadastrado pela conta que o utiliza ou já estar vinculado à organização selecionada. Endereços legados sem vínculo precisam ser cadastrados novamente antes do uso.
+
+## RLS no rebanho
+
+A migração `0009_rls-rebanho.sql` adiciona políticas de leitura e escrita em `bufalo`, `grupo` e `lote`. Use um PostgreSQL local já migrado até a `0008`. No backend, configure `DATABASE_URL` com um login membro de `buffs_api`, sem propriedade das tabelas e sem `BYPASSRLS`.
+
+- A API valida a organização e configura a identidade em cada transação PostgreSQL iniciada no escopo da requisição. A política exige uma propriedade ativa da organização selecionada e um vínculo de proprietário ou funcionário. A aplicação continua validando o cargo da operação.
+- Os jobs de alertas e maturidade recebem escopo de uma única propriedade por transação. Consultas do papel da API sem contexto recebem zero linhas nas três tabelas protegidas.
+- Consultas avulsas usam transações curtas. Transações explícitas mantêm a atomicidade, e o contexto do PostgreSQL é descartado ao fim de cada transação, inclusive em rollback. As demais tabelas operacionais continuam sob autorização do NestJS e as políticas por papel da API.
+
+Para reverter a `0009` no PostgreSQL local, remova a política `buffs_api_escopo_rebanho` das três tabelas e depois remova a função `public.buffs_acesso_rebanho(uuid)`, na mesma transação.
+
+A suíte com `BUFFS_TEST_DATABASE_URL` apontando para um PostgreSQL descartável aplica a migração em um esquema de teste. Ela verifica requisições HTTP, operações SQL com o papel restrito e reutilização de uma conexão após sucesso e rollback.

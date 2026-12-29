@@ -22,16 +22,18 @@ export class BufaloScheduler {
       for (const { id } of propriedades) {
         try {
           await executarComLockAgendamento(this.database.getPool(), 'maturidade:' + id, async () => {
-            let cursor: string | undefined;
-            let atualizados = 0;
-            for (;;) {
-              const animais = await this.bufaloRepo.paginaParaMaturidade(id, cursor);
-              const ultimo = animais.at(-1);
-              if (!ultimo) break;
-              atualizados += await this.maturidadeService.atualizarMaturidadeSeNecessario(animais, id);
-              cursor = ultimo.idBufalo;
-            }
-            this.logger.log(`Propriedade ${id} com ${atualizados} animais atualizados.`);
+            await this.database.executarJobNaPropriedade(id, async () => {
+              let cursor: string | undefined;
+              let atualizados = 0;
+              for (;;) {
+                const animais = await this.bufaloRepo.paginaParaMaturidade(id, cursor);
+                const ultimo = animais.at(-1);
+                if (!ultimo) break;
+                atualizados += await this.maturidadeService.atualizarMaturidadeSeNecessario(animais, id);
+                cursor = ultimo.idBufalo;
+              }
+              this.logger.log(`Propriedade ${id} com ${atualizados} animais atualizados.`);
+            });
           });
         } catch (error) {
           this.logger.error(`Falha ao atualizar maturidade da propriedade ${id}`, error);

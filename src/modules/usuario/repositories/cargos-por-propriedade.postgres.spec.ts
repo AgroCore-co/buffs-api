@@ -10,6 +10,7 @@ import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
+import { sql } from 'drizzle-orm';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { contextoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
 import { EscopoOrganizacaoService } from '../../../core/organizacao/escopo-organizacao.service';
@@ -32,6 +33,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   let escopo: EscopoOrganizacaoService;
   let orgA: string;
   let orgB: string;
+  let urlApi: URL;
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -56,6 +58,17 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         id_endereco uuid, cnpj varchar, p_abcb boolean, tipo_manejo varchar,
         created_at timestamptz, updated_at timestamptz, deleted_at timestamptz
       );
+      CREATE TABLE bufalo (id_propriedade uuid REFERENCES propriedade);
+      CREATE TABLE grupo (
+        id_propriedade uuid REFERENCES propriedade, id_grupo uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+        nome_grupo varchar, color varchar
+      );
+      CREATE TABLE lote (
+        id_lote uuid PRIMARY KEY DEFAULT gen_random_uuid(), id_propriedade uuid REFERENCES propriedade,
+        id_grupo uuid REFERENCES grupo, tipo_lote varchar, nome_lote varchar, area_m2 numeric, geo_mapa text,
+        status varchar, qtd_max integer, descricao varchar,
+        created_at timestamptz, updated_at timestamptz, deleted_at timestamptz
+      );
       CREATE TABLE usuariopropriedade (
         id_usuario uuid REFERENCES usuario, id_propriedade uuid REFERENCES propriedade,
         created_at timestamptz, PRIMARY KEY (id_usuario, id_propriedade)
@@ -73,7 +86,26 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracao);
     const migracaoOrganizacoes = readFileSync('drizzle/0008_organizacoes-e-vinculos.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoOrganizacoes);
-    await pool.query(`GRANT USAGE ON SCHEMA "${namespace}" TO buffs_api, anon, authenticated`);
+    await pool.query(`
+      GRANT USAGE ON SCHEMA "${namespace}" TO buffs_api, anon, authenticated;
+      GRANT SELECT ON usuario, usuariopropriedade TO buffs_api;
+      GRANT SELECT, UPDATE ON endereco TO buffs_api;
+      GRANT SELECT, INSERT, UPDATE ON propriedade TO buffs_api;
+      GRANT SELECT, INSERT, UPDATE ON bufalo, grupo, lote TO buffs_api;
+      ALTER TABLE bufalo ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE grupo ENABLE ROW LEVEL SECURITY;
+      ALTER TABLE lote ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY buffs_api_operacao ON bufalo TO buffs_api USING (true) WITH CHECK (true);
+      CREATE POLICY buffs_api_operacao ON grupo TO buffs_api USING (true) WITH CHECK (true);
+      CREATE POLICY buffs_api_operacao ON lote TO buffs_api USING (true) WITH CHECK (true);
+    `);
+    await pool.query("INSERT INTO bufalo VALUES ($1),($2),($3),($4),(null)", [fazendaA, fazendaB, fazendaRollback, removida]);
+    await pool.query("INSERT INTO grupo(id_propriedade) VALUES ($1),($2)", [fazendaA, fazendaB]);
+    await pool.query("INSERT INTO lote(id_propriedade, nome_lote) VALUES ($1,'Lote A'),($2,'Lote B')", [fazendaA, fazendaB]);
+    const migracaoRls = readFileSync('drizzle/0009_rls-rebanho.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoRls);
+    urlApi = new URL(url!);
+    urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
     const db = { db: drizzle(pool, { schema }) } as any;
     organizacoes = new OrganizacaoRepository(db);
     escopo = new EscopoOrganizacaoService(organizacoes);
@@ -158,59 +190,126 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
 
   it('aplica o escopo validado pelo guard na API com o papel restrito', async () => {
     const segredo = 'segredo-local-de-teste';
-    await pool.query(`
-      GRANT SELECT ON usuario, usuariopropriedade TO buffs_api;
-      GRANT SELECT, UPDATE ON endereco TO buffs_api;
-      GRANT SELECT, INSERT, UPDATE ON propriedade TO buffs_api;
-    `);
-    const poolApi = new Pool({ connectionString: url, options: '-c search_path=' + namespace + ' -c role=buffs_api' });
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
     try {
-      const modulo = await Test.createTestingModule({ imports: [AppModule] })
-        .overrideProvider(DatabaseService).useValue({ db: drizzle(poolApi, { schema }) })
-        .overrideProvider(ConfigService).useValue(new ConfigService({ SUPABASE_JWT_SECRET: segredo }))
-        .overrideProvider(SupabaseService).useValue({})
-        .compile();
-      const app = modulo.createNestApplication({ logger: false });
-      try {
-        await app.init();
-        const api = request(app.getHttpServer());
-        const bearer = 'Bearer ' + sign({ sub: 'auth-gerente' }, segredo);
-        const dono = 'Bearer ' + sign({ sub: 'auth-dono-b' }, segredo);
+      await app.init();
+      const api = request(app.getHttpServer());
+      const bearer = 'Bearer ' + sign({ sub: 'auth-gerente' }, segredo);
+      const dono = 'Bearer ' + sign({ sub: 'auth-dono-b' }, segredo);
+      const proprietarioA = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
 
-        await api.get('/organizacoes').expect(401);
-        await api.get('/organizacoes').set('Authorization', bearer).expect(200)
-          .expect(({ body }) => expect(body.map(item => item.idOrganizacao)).toEqual(expect.arrayContaining([orgA, orgB])));
-        await api.get('/propriedades').set('Authorization', bearer).expect(400);
-        await api.get('/propriedades').set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(403);
-        await api.get('/propriedades/' + fazendaB).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
-        await Promise.all([
-          api.get('/propriedades').set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(200)
-            .expect(({ body }) => expect(body.propriedades.map(item => item.idPropriedade)).toEqual([fazendaA])),
-          api.get('/propriedades').set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
-            .expect(({ body }) => expect(body.propriedades.map(item => item.idPropriedade)).toEqual([fazendaB])),
-        ]);
+      await api.get('/organizacoes').expect(401);
+      await api.get('/organizacoes').set('Authorization', bearer).expect(200)
+        .expect(({ body }) => expect(body.map(item => item.idOrganizacao)).toEqual(expect.arrayContaining([orgA, orgB])));
+      await api.get('/propriedades').set('Authorization', bearer).expect(400);
+      await api.get('/propriedades').set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(403);
+      await api.get('/propriedades/' + fazendaB).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      await Promise.all([
+        api.get('/propriedades').set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(200)
+          .expect(({ body }) => expect(body.propriedades.map(item => item.idPropriedade)).toEqual([fazendaA])),
+        api.get('/propriedades').set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+          .expect(({ body }) => expect(body.propriedades.map(item => item.idPropriedade)).toEqual([fazendaB])),
+      ]);
 
-        const novoDono = randomUUID();
-        const enderecoProprio = randomUUID();
-        const enderecoDeOutroDono = randomUUID();
-        await pool.query("INSERT INTO usuario (id_usuario, auth_id, cargo) VALUES ($1, 'auth-novo-dono', 'PROPRIETARIO')", [novoDono]);
-        await pool.query('INSERT INTO endereco (id_endereco, id_criador) VALUES ($1,$2),($3,$4)',
-          [enderecoProprio, novoDono, enderecoDeOutroDono, donoB]);
-        const novoBearer = 'Bearer ' + sign({ sub: 'auth-novo-dono' }, segredo);
-        const dadosPropriedade = { nome: 'Primeira Fazenda', cnpj: '12.345.678/0001-99' };
-        await api.post('/propriedades').set('Authorization', novoBearer)
-          .send({ ...dadosPropriedade, idEndereco: enderecoDeOutroDono }).expect(403);
-        expect(await organizacoes.listarDoUsuario(novoDono)).toEqual([]);
-        const { body: criada } = await api.post('/propriedades').set('Authorization', novoBearer)
-          .send({ ...dadosPropriedade, idEndereco: enderecoProprio }).expect(201);
-        expect(await organizacoes.listarDoUsuario(novoDono)).toEqual([
-          { idOrganizacao: criada.idOrganizacao, nome: dadosPropriedade.nome, cargo: 'ADMIN' },
-        ]);
-      } finally {
-        await app.close();
-      }
+      const { rows: [loteB] } = await pool.query('SELECT id_lote FROM lote WHERE id_propriedade = $1', [fazendaB]);
+      await api.get('/lotes/propriedade/' + fazendaA).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ nomeLote: 'Lote A' })]));
+      await api.get('/lotes/' + loteB.id_lote).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(404);
+
+      const novoDono = randomUUID();
+      const enderecoProprio = randomUUID();
+      const enderecoDeOutroDono = randomUUID();
+      await pool.query("INSERT INTO usuario (id_usuario, auth_id, cargo) VALUES ($1, 'auth-novo-dono', 'PROPRIETARIO')", [novoDono]);
+      await pool.query('INSERT INTO endereco (id_endereco, id_criador) VALUES ($1,$2),($3,$4)',
+        [enderecoProprio, novoDono, enderecoDeOutroDono, donoB]);
+      const novoBearer = 'Bearer ' + sign({ sub: 'auth-novo-dono' }, segredo);
+      const dadosPropriedade = { nome: 'Primeira Fazenda', cnpj: '12.345.678/0001-99' };
+      await api.post('/propriedades').set('Authorization', novoBearer)
+        .send({ ...dadosPropriedade, idEndereco: enderecoDeOutroDono }).expect(403);
+      expect(await organizacoes.listarDoUsuario(novoDono)).toEqual([]);
+      const { body: criada } = await api.post('/propriedades').set('Authorization', novoBearer)
+        .send({ ...dadosPropriedade, idEndereco: enderecoProprio }).expect(201);
+      expect(await organizacoes.listarDoUsuario(novoDono)).toEqual([
+        { idOrganizacao: criada.idOrganizacao, nome: dadosPropriedade.nome, cargo: 'ADMIN' },
+      ]);
     } finally {
-      await poolApi.end();
+      await app.close();
+    }
+  });
+
+  it('impõe RLS em leituras e escritas e limpa o contexto quando a conexão volta ao pool', async () => {
+    const database = new DatabaseService(new ConfigService({ DATABASE_URL: urlApi.href }));
+    await database.onModuleInit();
+    try {
+      const listarBufalos = () => database.db.execute(sql`SELECT id_propriedade FROM bufalo`);
+      const contextoA = { idUsuario: gerente, idOrganizacao: orgA };
+
+      expect((await listarBufalos()).rows).toEqual([]);
+      const pid = await database.executarComoUsuario(contextoA, async () => {
+        expect((await listarBufalos()).rows).toEqual([{ id_propriedade: fazendaA }]);
+        expect((await database.db.execute(sql`SELECT id_propriedade FROM lote`)).rows)
+          .toEqual([{ id_propriedade: fazendaA }]);
+        await expect(database.db.execute(sql`INSERT INTO grupo(id_propriedade) VALUES (${fazendaB})`))
+          .rejects.toMatchObject({ cause: { code: '42501' } });
+        // Linhas válidas de uma importação continuam graváveis após uma falha isolada.
+        expect((await database.db.execute(sql`INSERT INTO grupo(id_propriedade) VALUES (${fazendaA})`)).rowCount).toBe(1);
+        expect((await database.db.execute(sql`UPDATE lote SET nome_lote = 'Lote A revisado' WHERE id_propriedade = ${fazendaA}`)).rowCount)
+          .toBe(1);
+        expect((await database.db.execute(sql`UPDATE lote SET nome_lote = 'Invisível' WHERE id_propriedade = ${fazendaB}`)).rowCount)
+          .toBe(0);
+        return (await database.db.execute(sql`SELECT pg_backend_pid() AS pid`)).rows[0].pid;
+      });
+      await expect(database.executarComoUsuario(contextoA,
+        () => database.db.execute(sql`INSERT INTO grupo(id_propriedade) VALUES (${fazendaB})`)))
+        .rejects.toMatchObject({ cause: { code: '42501' } });
+      await expect(database.executarComoUsuario(contextoA,
+        () => database.db.execute(sql`UPDATE lote SET id_propriedade = ${fazendaB} WHERE id_propriedade = ${fazendaA}`)))
+        .rejects.toMatchObject({ cause: { code: '42501' } });
+
+      await expect(database.executarComoUsuario(contextoA, () => database.db.transaction(async tx => {
+        await tx.execute(sql`UPDATE lote SET nome_lote = 'Reverter' WHERE id_propriedade = ${fazendaA}`);
+        await tx.execute(sql`INSERT INTO grupo(id_propriedade) VALUES (${fazendaB})`);
+      }))).rejects.toMatchObject({ cause: { code: '42501' } });
+      expect((await pool.query('SELECT nome_lote FROM lote WHERE id_propriedade = $1', [fazendaA])).rows)
+        .toEqual([{ nome_lote: 'Lote A revisado' }]);
+
+      const fora = await database.db.execute(sql`
+        SELECT pg_backend_pid() AS pid, nullif(current_setting('buffs.organizacao_id', true), '') AS organizacao
+      `);
+      expect(fora.rows).toEqual([{ pid, organizacao: null }]);
+      expect((await listarBufalos()).rows).toEqual([]);
+
+      const [a, b] = await Promise.all([
+        database.executarComoUsuario(contextoA, listarBufalos),
+        database.executarComoUsuario({ idUsuario: gerente, idOrganizacao: orgB }, listarBufalos),
+      ]);
+      expect(a.rows).toEqual([{ id_propriedade: fazendaA }]);
+      expect(b.rows).toEqual([{ id_propriedade: fazendaB }]);
+
+      await database.executarComoUsuario({ idUsuario: gerente, idOrganizacao: null }, async () => {
+        expect((await listarBufalos()).rows).toEqual([]);
+      });
+      await database.executarJobNaPropriedade(fazendaB, async () => {
+        expect((await listarBufalos()).rows).toEqual([{ id_propriedade: fazendaB }]);
+        expect((await database.db.execute(sql`SELECT id_propriedade FROM grupo`)).rows)
+          .toEqual([{ id_propriedade: fazendaB }]);
+      });
+      expect((await listarBufalos()).rows).toEqual([]);
+
+      let liberar!: () => void;
+      let leituraAtrasada!: Promise<unknown>;
+      const depoisDaTransacao = new Promise<void>(resolve => { liberar = resolve; });
+      await database.executarComoUsuario(contextoA, async () => {
+        leituraAtrasada = depoisDaTransacao.then(listarBufalos);
+      });
+      liberar();
+      await expect(leituraAtrasada).rejects.toThrow('O contexto PostgreSQL já foi encerrado.');
+    } finally {
+      await database.onModuleDestroy();
     }
   });
 
@@ -255,6 +354,15 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     });
     await expect(organizacoes.removerMembro(orgA, gerente, funcionario)).rejects.toThrow(ForbiddenException);
     await organizacoes.removerMembro(orgA, donoA, funcionario);
+    const database = new DatabaseService(new ConfigService({ DATABASE_URL: urlApi.href }));
+    await database.onModuleInit();
+    try {
+      await database.executarComoUsuario({ idUsuario: funcionario, idOrganizacao: orgA }, async () => {
+        expect((await database.db.execute(sql`SELECT id_propriedade FROM bufalo`)).rows).toEqual([]);
+      });
+    } finally {
+      await database.onModuleDestroy();
+    }
     await expect(escopo.resolver(funcionario, orgA)).rejects.toThrow(ForbiddenException);
     expect(await escopo.resolver(funcionario, undefined)).toEqual({ idUsuario: funcionario, idOrganizacao: orgB });
     expect(await auth.getUserPropriedades(funcionario)).toEqual([fazendaB]);
