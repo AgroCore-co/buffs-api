@@ -27,6 +27,17 @@ jobs:
           port: ${{ secrets.EC2_SSH_PORT }}
           script: |
             set -eu
+            host_pooler=aws-1-sa-east-1.pooler.supabase.com
+            for porta_pooler in 5432 6543; do
+              (
+                if timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$host_pooler" "$porta_pooler" 2>/dev/null; then
+                  echo "TCP do host EC2 na porta $porta_pooler: conectado."
+                else
+                  echo "TCP do host EC2 na porta $porta_pooler: indisponível."
+                fi
+              ) &
+            done
+            wait
             docker exec -i buffs-api node <<'JS'
             const { lookup } = require('node:dns').promises;
             const { createConnection } = require('node:net');
