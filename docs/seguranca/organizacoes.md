@@ -31,4 +31,12 @@ Aplique `0010_rls-reproducao-saude-zootecnia.sql` após a `0009` no PostgreSQL l
 
 Nos dados zootécnicos, a propriedade continua vindo do animal. A política consulta o búfalo sob o RLS do rebanho. Registros sem animal acessível ficam invisíveis ao papel da API. As políticas também preservam o escopo de uma propriedade nos jobs de alertas.
 
-Para reverter a `0010`, remova a política `buffs_api_escopo_propriedade` das cinco tabelas e renomeie `public.buffs_acesso_propriedade(uuid)` de volta para `buffs_acesso_rebanho`, na mesma transação.
+Para reverter a `0010`, reverta primeiro a `0011`, se estiver aplicada. Em seguida, remova a política `buffs_api_escopo_propriedade` das cinco tabelas e renomeie `public.buffs_acesso_propriedade(uuid)` de volta para `buffs_acesso_rebanho`, na mesma transação.
+
+## RLS em produção de leite e alimentação
+
+Aplique `0011_rls-producao-leite-alimentacao.sql` após a `0010` no PostgreSQL local. A política usa a propriedade do registro para ciclos de lactação, ordenhas, estoque de leite, retiradas, laticínios, definições e registros de alimentação.
+
+As chaves estrangeiras compostas continuam exigindo a mesma propriedade entre ordenha, animal e ciclo, entre retirada e laticínio, e entre registro alimentar, grupo e definição. O cadastro de alimentação conserva a transação que valida os vínculos e grava o registro. A sincronização usa o escopo da requisição e os alertas de produção mantêm o escopo da propriedade do job.
+
+Para reverter a `0011` no PostgreSQL local, remova a política `buffs_api_escopo_propriedade` das sete tabelas na mesma transação.

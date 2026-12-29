@@ -367,6 +367,120 @@ RESET SESSION AUTHORIZATION;
 SQL
 echo 'Regressões de RLS por organização em reprodução, vacinação e zootecnia aprovadas.'
 
+"${psql[@]}" < "$root/drizzle/0011_rls-producao-leite-alimentacao.sql"
+"${psql[@]}" <<'SQL'
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  a_sem_vinculo uuid := '00000000-0000-4000-8000-000000000003';
+  animal_a uuid := 'b0000000-0000-4000-8000-000000000001';
+  animal_b uuid := 'b0000000-0000-4000-8000-000000000002';
+  ciclo_a uuid := 'e0000000-0000-4000-8000-000000000001';
+  ciclo_b uuid := gen_random_uuid();
+BEGIN
+  INSERT INTO grupo (id_grupo,id_propriedade) VALUES (gen_random_uuid(),b);
+  INSERT INTO ciclolactacao VALUES (ciclo_b,b,animal_b), (gen_random_uuid(),a_sem_vinculo,NULL);
+  INSERT INTO dadoslactacao VALUES (gen_random_uuid(),a,animal_a,ciclo_a),
+    (gen_random_uuid(),b,animal_b,ciclo_b), (gen_random_uuid(),a_sem_vinculo,NULL,NULL);
+  INSERT INTO estoqueleite (id_estoque,id_propriedade)
+    SELECT gen_random_uuid(), id_propriedade FROM propriedade;
+  INSERT INTO industria (id_industria,id_propriedade)
+    SELECT gen_random_uuid(), id_propriedade FROM propriedade;
+  INSERT INTO coleta (id_coleta,id_propriedade,id_industria)
+    SELECT gen_random_uuid(), id_propriedade, id_industria FROM industria;
+  INSERT INTO alimentacaodef (id_aliment_def,id_propriedade)
+    SELECT gen_random_uuid(), id_propriedade FROM propriedade;
+  INSERT INTO alimregistro (id_registro,id_propriedade,id_aliment_def)
+    SELECT gen_random_uuid(), id_propriedade, id_aliment_def FROM alimentacaodef;
+END
+$$;
+
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  animal_a uuid := 'b0000000-0000-4000-8000-000000000001';
+  ciclo_a uuid := 'e0000000-0000-4000-8000-000000000001';
+  ciclo_b uuid;
+  industria_b uuid;
+  definicao_a uuid;
+  definicao_b uuid;
+  grupo_b uuid;
+  tabela text;
+  chave text;
+  total integer;
+  visiveis uuid[];
+BEGIN
+  FOREACH tabela IN ARRAY ARRAY['ciclolactacao','dadoslactacao','estoqueleite','coleta','industria','alimentacaodef','alimregistro'] LOOP
+    EXECUTE format('SELECT count(*) FROM %I', tabela) INTO total;
+    IF total <> 0 THEN RAISE EXCEPTION 'Acesso sem contexto em %', tabela; END IF;
+  END LOOP;
+
+  PERFORM set_config('buffs.usuario_id', '10000000-0000-4000-8000-000000000003', true);
+  PERFORM set_config('buffs.organizacao_id', (SELECT id_organizacao FROM propriedade WHERE id_propriedade = b)::text, true);
+  SELECT id_ciclo_lactacao INTO STRICT ciclo_b FROM ciclolactacao;
+  SELECT id_industria INTO STRICT industria_b FROM industria;
+  SELECT id_aliment_def INTO STRICT definicao_b FROM alimentacaodef;
+  SELECT id_grupo INTO STRICT grupo_b FROM grupo;
+
+  PERFORM set_config('buffs.organizacao_id', (SELECT id_organizacao FROM propriedade WHERE id_propriedade = a)::text, true);
+  SELECT id_aliment_def INTO STRICT definicao_a FROM alimentacaodef;
+  FOR tabela, chave IN VALUES
+    ('ciclolactacao','id_ciclo_lactacao'), ('dadoslactacao','id_lact'), ('estoqueleite','id_estoque'),
+    ('coleta','id_coleta'), ('industria','id_industria'), ('alimentacaodef','id_aliment_def'), ('alimregistro','id_registro')
+  LOOP
+    EXECUTE format('SELECT array_agg(id_propriedade) FROM %I', tabela) INTO visiveis;
+    IF visiveis IS DISTINCT FROM ARRAY[a] THEN RAISE EXCEPTION 'Escopo de leitura incorreto em %', tabela; END IF;
+    BEGIN
+      EXECUTE format('INSERT INTO %I (%I,id_propriedade) VALUES (gen_random_uuid(), $1)', tabela, chave) USING b;
+      RAISE EXCEPTION 'Inserção em outra organização aceita em %', tabela;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+    BEGIN
+      EXECUTE format('UPDATE %I SET id_propriedade = $1', tabela) USING b;
+      RAISE EXCEPTION 'Transferência para outra organização aceita em %', tabela;
+    EXCEPTION WHEN insufficient_privilege THEN NULL;
+    END;
+  END LOOP;
+
+  INSERT INTO dadoslactacao VALUES (gen_random_uuid(),a,animal_a,ciclo_a);
+  INSERT INTO alimregistro (id_registro,id_propriedade,id_aliment_def) VALUES (gen_random_uuid(),a,definicao_a);
+  BEGIN
+    INSERT INTO dadoslactacao VALUES (gen_random_uuid(),a,animal_a,ciclo_b);
+    RAISE EXCEPTION 'Ordenha aceitou um ciclo de outra propriedade';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO coleta (id_coleta,id_propriedade,id_industria) VALUES (gen_random_uuid(),a,industria_b);
+    RAISE EXCEPTION 'Retirada aceitou um laticínio de outra propriedade';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO alimregistro (id_registro,id_propriedade,id_aliment_def) VALUES (gen_random_uuid(),a,definicao_b);
+    RAISE EXCEPTION 'Registro aceitou uma definição de alimentação de outra propriedade';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO alimregistro (id_registro,id_propriedade,id_grupo,id_aliment_def) VALUES (gen_random_uuid(),a,grupo_b,definicao_a);
+    RAISE EXCEPTION 'Registro alimentar aceitou um grupo de outra propriedade';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+
+  PERFORM set_config('buffs.usuario_id', '', true);
+  PERFORM set_config('buffs.organizacao_id', '', true);
+  PERFORM set_config('buffs.job_propriedade_id', a::text, true);
+  IF (SELECT count(*) FROM dadoslactacao) <> 2 OR EXISTS (SELECT FROM dadoslactacao WHERE id_propriedade <> a)
+    OR (SELECT count(*) FROM ciclolactacao) <> 1 OR EXISTS (SELECT FROM ciclolactacao WHERE id_propriedade <> a) THEN
+    RAISE EXCEPTION 'O job deve consultar apenas as ordenhas e ciclos da propriedade';
+  END IF;
+END
+$$;
+RESET SESSION AUTHORIZATION;
+SQL
+echo 'Regressões de RLS por organização em produção de leite e alimentação aprovadas.'
+
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'
 saneamento=("${psql[@]}" -d saneamento)

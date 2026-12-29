@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { sign } from 'jsonwebtoken';
@@ -37,6 +37,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   let urlApi: URL;
   const animalB = randomUUID(), coberturaB = randomUUID(), materialB = randomUUID();
   const vacinaB = randomUUID(), medicacaoB = randomUUID(), pesagemB = randomUUID();
+  const cicloB = randomUUID(), ordenhaB = randomUUID(), ordenhaRemovidaB = randomUUID();
+  const estoqueB = randomUUID(), retiradaB = randomUUID();
+  const industriaB = randomUUID(), definicaoB = randomUUID(), registroB = randomUUID(), grupoB = randomUUID();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -63,7 +66,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       );
       CREATE TABLE grupo (
         id_propriedade uuid REFERENCES propriedade, id_grupo uuid PRIMARY KEY DEFAULT gen_random_uuid(),
-        nome_grupo varchar, color varchar
+        nome_grupo varchar, color varchar, deleted_at timestamptz
       );
       CREATE TABLE lote (
         id_lote uuid PRIMARY KEY DEFAULT gen_random_uuid(), id_propriedade uuid REFERENCES propriedade,
@@ -76,11 +79,26 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         created_at timestamptz, PRIMARY KEY (id_usuario, id_propriedade)
       );
     `);
-    for (const tabela of [schema.bufalo, schema.dadosreproducao, schema.materialgenetico, schema.dadossanitarios, schema.medicacoes, schema.dadoszootecnicos]) {
+    const tabelasLeiteAlimentacao = [
+      schema.ciclolactacao, schema.dadoslactacao, schema.estoqueleite, schema.coleta,
+      schema.industria, schema.alimentacaodef, schema.alimregistro,
+    ];
+    for (const tabela of [
+      schema.bufalo, schema.dadosreproducao, schema.materialgenetico, schema.dadossanitarios,
+      schema.medicacoes, schema.dadoszootecnicos, ...tabelasLeiteAlimentacao,
+    ]) {
       const { name, columns } = getTableConfig(tabela);
       const ddl = columns.map(coluna => '"' + coluna.name + '" ' + coluna.getSQLType()).join(', ');
       await pool.query('CREATE TABLE "' + name + '" (' + ddl + ')');
     }
+    for (const tabela of tabelasLeiteAlimentacao) {
+      const { name } = getTableConfig(tabela);
+      await pool.query(`
+        GRANT SELECT, INSERT, UPDATE ON ${name} TO buffs_api;
+        CREATE POLICY buffs_api_operacao ON ${name} TO buffs_api USING (true) WITH CHECK (true);
+      `);
+    }
+    await pool.query('ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid()');
     await pool.query(
       "INSERT INTO usuario (id_usuario,auth_id,cargo) VALUES ($1,'auth-dono-a','PROPRIETARIO'),($2,'auth-dono-b','PROPRIETARIO'),($3,'auth-gerente','GERENTE'),($4,'auth-funcionario','VETERINARIO')",
       [donoA, donoB, gerente, funcionario],
@@ -122,12 +140,27 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       [vacinaB, fazendaB, animalB, medicacaoB]);
     await pool.query('INSERT INTO materialgenetico (id_material,id_propriedade,id_bufalo_origem) VALUES ($1,$2,$3)', [materialB, fazendaB, animalB]);
     await pool.query('INSERT INTO dadoszootecnicos (id_zootec,id_bufalo,dt_registro) VALUES ($1,$2,now())', [pesagemB, animalB]);
-    await pool.query("INSERT INTO grupo(id_propriedade) VALUES ($1),($2)", [fazendaA, fazendaB]);
+    await pool.query('INSERT INTO grupo(id_propriedade,id_grupo) VALUES ($1,gen_random_uuid()),($2,$3)', [fazendaA, fazendaB, grupoB]);
+    await pool.query('INSERT INTO ciclolactacao (id_ciclo_lactacao,id_propriedade,id_bufala,dt_parto,padrao_dias) VALUES ($1,$2,$3,now(),305)',
+      [cicloB, fazendaB, animalB]);
+    await pool.query('INSERT INTO dadoslactacao (id_lact,id_propriedade,id_bufala,id_ciclo_lactacao,dt_ordenha,qt_ordenha) VALUES ($1,$2,$3,$4,now(),8)',
+      [ordenhaB, fazendaB, animalB, cicloB]);
+    await pool.query('INSERT INTO dadoslactacao (id_lact,id_propriedade,id_bufala,id_ciclo_lactacao,dt_ordenha,updated_at,deleted_at) VALUES ($1,$2,$3,$4,now(),now(),now())',
+      [ordenhaRemovidaB, fazendaB, animalB, cicloB]);
+    await pool.query('INSERT INTO estoqueleite (id_estoque,id_propriedade,quantidade,dt_registro) VALUES ($1,$2,20,now())', [estoqueB, fazendaB]);
+    await pool.query("INSERT INTO industria (id_industria,id_propriedade,nome) VALUES ($1,$2,'Laticínio B')", [industriaB, fazendaB]);
+    await pool.query('INSERT INTO coleta (id_coleta,id_propriedade,id_industria,quantidade,dt_coleta) VALUES ($1,$2,$3,10,now())',
+      [retiradaB, fazendaB, industriaB]);
+    await pool.query("INSERT INTO alimentacaodef (id_aliment_def,id_propriedade,tipo_alimentacao) VALUES ($1,$2,'Silagem')", [definicaoB, fazendaB]);
+    await pool.query('INSERT INTO alimregistro (id_registro,id_propriedade,id_grupo,id_aliment_def,quantidade,dt_registro) VALUES ($1,$2,$3,$4,4,now())',
+      [registroB, fazendaB, grupoB, definicaoB]);
     await pool.query("INSERT INTO lote(id_propriedade, nome_lote) VALUES ($1,'Lote A'),($2,'Lote B')", [fazendaA, fazendaB]);
     const migracaoRls = readFileSync('drizzle/0009_rls-rebanho.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRls);
     const migracaoRlsDominios = readFileSync('drizzle/0010_rls-reproducao-saude-zootecnia.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRlsDominios);
+    const migracaoProducaoAlimentacao = readFileSync('drizzle/0011_rls-producao-leite-alimentacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoProducaoAlimentacao);
     urlApi = new URL(url!);
     urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
     const db = { db: drizzle(pool, { schema }) } as any;
@@ -244,6 +277,13 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ nomeLote: 'Lote A' })]));
       await api.get('/lotes/' + loteB.id_lote).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(404);
 
+      const consultaOrdenhas = { propriedadeId: fazendaB, updated_at: '2000-01-01T00:00:00.000Z' };
+      await api.get('/sync/ordenha').query(consultaOrdenhas).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body).toEqual([
+          expect.objectContaining({ idLact: ordenhaRemovidaB, deletedAt: expect.any(String) }),
+        ]));
+      await api.get('/sync/ordenha').query(consultaOrdenhas).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+
       const novoDono = randomUUID();
       const enderecoProprio = randomUUID();
       const enderecoDeOutroDono = randomUUID();
@@ -271,6 +311,13 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     ['vacinacao', vacinaB],
     ['medicamentos', medicacaoB],
     ['dados-zootecnicos', pesagemB],
+    ['lactacao', cicloB],
+    ['ordenhas', ordenhaB],
+    ['producao-diaria', estoqueB],
+    ['retiradas', retiradaB],
+    ['laticinios', industriaB],
+    ['alimentacoes-def', definicaoB],
+    ['alimentacao/registros', registroB],
   ])('restringe a rota %s à organização selecionada', async (caminho, id) => {
     const segredo = 'segredo-local-de-teste';
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
@@ -285,6 +332,32 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const url = '/' + caminho + '/' + id;
       await api.get(url).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200);
       await api.get(url).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('mantém a criação de registro alimentar na transação do escopo selecionado', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const bearer = 'Bearer ' + sign({ sub: 'auth-funcionario' }, segredo);
+      const dados = {
+        id_propriedade: fazendaB, id_grupo: grupoB, id_aliment_def: definicaoB, quantidade: 6, unidade_medida: 'kg',
+      };
+      const rota = '/alimentacao/registros';
+      await api.post(rota).set('Authorization', bearer).set('X-Organizacao-Id', orgA).send(dados).expect(404);
+      const { body } = await api.post(rota).set('Authorization', bearer).set('X-Organizacao-Id', orgB).send(dados).expect(201);
+      expect(body).toMatchObject({ idPropriedade: fazendaB, idGrupo: grupoB, idAlimentDef: definicaoB });
+      const { rows } = await pool.query('SELECT id_propriedade FROM alimregistro WHERE id_registro = $1', [body.idRegistro]);
+      expect(rows).toEqual([{ id_propriedade: fazendaB }]);
     } finally {
       await app.close();
     }
