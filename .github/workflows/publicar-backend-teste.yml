@@ -28,6 +28,8 @@ jobs:
           script: |
             set -eu
             docker exec -i buffs-api node <<'JS'
+            const { lookup } = require('node:dns').promises;
+            const { createConnection } = require('node:net');
             const { Client } = require('pg');
             async function verificar() {
               const projeto = 'snvnrhebdsrgoknsmrnp';
@@ -42,6 +44,27 @@ jobs:
               const classeLogin = decodeURIComponent(banco.username).split('.')[0] === 'buffs_api_login'
                 ? 'login restrito' : 'outro login';
               console.log('Endpoint PostgreSQL: ' + banco.hostname + ':' + (banco.port || '5432') + ' (' + classeLogin + ').');
+              const enderecos = await lookup(banco.hostname, { all: true });
+              console.log('DNS do pooler resolveu ' + enderecos.length + ' endereço(s).');
+              const portas = new Set([Number(banco.port || 5432)]);
+              if (pooler) portas.add(Number(banco.port) === 6543 ? 5432 : 6543);
+              await Promise.all([...portas].map(porta => new Promise(resolve => {
+                const socket = createConnection({ host: banco.hostname, port: porta, timeout: 5000 });
+                socket.once('connect', () => {
+                  console.log('TCP ' + porta + ': conectado.');
+                  socket.destroy();
+                  resolve();
+                });
+                socket.once('error', error => {
+                  console.error('TCP ' + porta + ': ' + (error.code || 'falha'));
+                  resolve();
+                });
+                socket.once('timeout', () => {
+                  console.error('TCP ' + porta + ': esgotou o tempo de conexão.');
+                  socket.destroy();
+                  resolve();
+                });
+              })));
               for (let tentativa = 1; tentativa <= 3; tentativa++) {
                 const client = new Client({
                   connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 12000, query_timeout: 5000,
