@@ -32,7 +32,7 @@ CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid
 CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid);
 CREATE TABLE alertas (id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid);
 CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid);
-CREATE TABLE movlote (id_movlote uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
+CREATE TABLE movlote (id_movimento uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
 CREATE TABLE dadoslactacao (id_lact uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_ciclo_lactacao uuid);
 CREATE TABLE dadosreproducao (id_reproducao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_bufalo uuid, id_semen uuid, id_ovulo uuid);
 CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid, id_medicao uuid);
@@ -480,6 +480,89 @@ $$;
 RESET SESSION AUTHORIZATION;
 SQL
 echo 'Regressões de RLS por organização em produção de leite e alimentação aprovadas.'
+
+"${psql[@]}" < "$root/drizzle/0012_rls-alertas-movimentacoes-lote.sql"
+"${psql[@]}" <<'SQL'
+INSERT INTO lote (id_lote,id_propriedade)
+  SELECT gen_random_uuid(), id_propriedade FROM propriedade;
+INSERT INTO movlote (id_movimento,id_propriedade,id_lote_atual)
+  SELECT gen_random_uuid(), id_propriedade, id_lote FROM lote;
+INSERT INTO alertas (id_alerta,id_propriedade,animal_id)
+  SELECT gen_random_uuid(), id_propriedade, id_bufala FROM (
+    SELECT DISTINCT ON (id_propriedade) id_propriedade, id_bufala
+    FROM dadosreproducao ORDER BY id_propriedade
+  ) cobertura;
+
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  animal_b uuid := 'b0000000-0000-4000-8000-000000000002';
+  lote_b uuid;
+  grupo_b uuid;
+BEGIN
+  IF EXISTS (SELECT FROM alertas) OR EXISTS (SELECT FROM movlote) THEN
+    RAISE EXCEPTION 'Alertas ou movimentações visíveis sem escopo';
+  END IF;
+
+  PERFORM set_config('buffs.usuario_id', '10000000-0000-4000-8000-000000000003', true);
+  PERFORM set_config('buffs.organizacao_id', (SELECT id_organizacao FROM propriedade WHERE id_propriedade = b)::text, true);
+  SELECT id_lote INTO STRICT lote_b FROM lote;
+  SELECT id_grupo INTO STRICT grupo_b FROM grupo;
+  PERFORM set_config('buffs.organizacao_id', (SELECT id_organizacao FROM propriedade WHERE id_propriedade = a)::text, true);
+  IF (SELECT array_agg(id_propriedade) FROM alertas) IS DISTINCT FROM ARRAY[a]
+    OR (SELECT array_agg(id_propriedade) FROM movlote) IS DISTINCT FROM ARRAY[a] THEN
+    RAISE EXCEPTION 'Escopo incorreto para membro de duas organizações';
+  END IF;
+  BEGIN
+    INSERT INTO alertas (id_alerta,id_propriedade) VALUES (gen_random_uuid(),b);
+    RAISE EXCEPTION 'Alerta criado em outra organização';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE movlote SET id_propriedade = b;
+    RAISE EXCEPTION 'Movimentação transferida a outra organização';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO alertas (id_alerta,id_propriedade,animal_id) VALUES (gen_random_uuid(),a,animal_b);
+    RAISE EXCEPTION 'Alerta aceitou animal de outra fazenda';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO movlote (id_movimento,id_propriedade,id_grupo) VALUES (gen_random_uuid(),a,grupo_b);
+    RAISE EXCEPTION 'Movimentação aceitou grupo de outra fazenda';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE movlote SET id_lote_anterior = lote_b;
+    RAISE EXCEPTION 'Movimentação aceitou lote de origem de outra fazenda';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+  BEGIN
+    UPDATE movlote SET id_lote_atual = lote_b;
+    RAISE EXCEPTION 'Movimentação aceitou lote de destino de outra fazenda';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+
+  PERFORM set_config('buffs.usuario_id', '', true);
+  PERFORM set_config('buffs.organizacao_id', '', true);
+  PERFORM set_config('buffs.job_propriedade_id', b::text, true);
+  INSERT INTO alertas (id_alerta,id_propriedade,animal_id) VALUES (gen_random_uuid(),b,animal_b);
+  IF (SELECT array_agg(id_propriedade) FROM alertas) IS DISTINCT FROM ARRAY[b,b] THEN
+    RAISE EXCEPTION 'O job deve ler e gravar alertas apenas na propriedade agendada';
+  END IF;
+  BEGIN
+    UPDATE alertas SET id_propriedade = a;
+    RAISE EXCEPTION 'O job atualizou um alerta para outra propriedade';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END
+$$;
+RESET SESSION AUTHORIZATION;
+SQL
+echo 'Regressões de RLS por organização em alertas e movimentações de lote aprovadas.'
 
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'

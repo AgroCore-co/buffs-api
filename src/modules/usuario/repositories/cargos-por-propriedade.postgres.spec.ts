@@ -6,6 +6,8 @@ import request = require('supertest');
 import { AppModule } from '../../../app.module';
 import { DatabaseService } from '../../../core/database/database.service';
 import { SupabaseService } from '../../../core/supabase/supabase.service';
+import { AlertasScheduler } from '../../alerta/alerta.scheduler';
+import { BufaloScheduler } from '../../rebanho/bufalo/bufalo.scheduler';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
 import { Pool } from 'pg';
@@ -35,11 +37,14 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   let orgA: string;
   let orgB: string;
   let urlApi: URL;
-  const animalB = randomUUID(), coberturaB = randomUUID(), materialB = randomUUID();
+  const animalA = randomUUID(), animalB = randomUUID(), animalRemovido = randomUUID();
+  const coberturaB = randomUUID(), materialB = randomUUID();
   const vacinaB = randomUUID(), medicacaoB = randomUUID(), pesagemB = randomUUID();
   const cicloB = randomUUID(), ordenhaB = randomUUID(), ordenhaRemovidaB = randomUUID();
   const estoqueB = randomUUID(), retiradaB = randomUUID();
   const industriaB = randomUUID(), definicaoB = randomUUID(), registroB = randomUUID(), grupoB = randomUUID();
+  const alertaA = randomUUID(), alertaB = randomUUID(), movimentoB = randomUUID();
+  const loteB = randomUUID(), loteRemovidoB = randomUUID();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -79,26 +84,31 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         created_at timestamptz, PRIMARY KEY (id_usuario, id_propriedade)
       );
     `);
-    const tabelasLeiteAlimentacao = [
+    const tabelasOperacionais = [
       schema.ciclolactacao, schema.dadoslactacao, schema.estoqueleite, schema.coleta,
-      schema.industria, schema.alimentacaodef, schema.alimregistro,
+      schema.industria, schema.alimentacaodef, schema.alimregistro, schema.alertas, schema.movlote,
     ];
     for (const tabela of [
       schema.bufalo, schema.dadosreproducao, schema.materialgenetico, schema.dadossanitarios,
-      schema.medicacoes, schema.dadoszootecnicos, ...tabelasLeiteAlimentacao,
+      schema.medicacoes, schema.dadoszootecnicos, ...tabelasOperacionais,
     ]) {
       const { name, columns } = getTableConfig(tabela);
       const ddl = columns.map(coluna => '"' + coluna.name + '" ' + coluna.getSQLType()).join(', ');
       await pool.query('CREATE TABLE "' + name + '" (' + ddl + ')');
     }
-    for (const tabela of tabelasLeiteAlimentacao) {
+    for (const tabela of tabelasOperacionais) {
       const { name } = getTableConfig(tabela);
       await pool.query(`
         GRANT SELECT, INSERT, UPDATE ON ${name} TO buffs_api;
         CREATE POLICY buffs_api_operacao ON ${name} TO buffs_api USING (true) WITH CHECK (true);
       `);
     }
-    await pool.query('ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid()');
+    await pool.query(`
+      ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid();
+      ALTER TABLE alertas ALTER COLUMN id_alerta SET DEFAULT gen_random_uuid(),
+        ALTER COLUMN visto SET DEFAULT false, ALTER COLUMN created_at SET DEFAULT now(),
+        ALTER COLUMN updated_at SET DEFAULT now();
+    `);
     await pool.query(
       "INSERT INTO usuario (id_usuario,auth_id,cargo) VALUES ($1,'auth-dono-a','PROPRIETARIO'),($2,'auth-dono-b','PROPRIETARIO'),($3,'auth-gerente','GERENTE'),($4,'auth-funcionario','VETERINARIO')",
       [donoA, donoB, gerente, funcionario],
@@ -130,8 +140,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       CREATE POLICY buffs_api_operacao ON grupo TO buffs_api USING (true) WITH CHECK (true);
       CREATE POLICY buffs_api_operacao ON lote TO buffs_api USING (true) WITH CHECK (true);
     `);
-    await pool.query('INSERT INTO bufalo (id_propriedade, id_bufalo) VALUES ($1,gen_random_uuid()),($2,$5),($3,gen_random_uuid()),($4,gen_random_uuid()),(null,gen_random_uuid())',
-      [fazendaA, fazendaB, fazendaRollback, removida, animalB]);
+    await pool.query('INSERT INTO bufalo (id_propriedade, id_bufalo) VALUES ($1,$5),($2,$6),($3,gen_random_uuid()),($4,$7),(null,gen_random_uuid())',
+      [fazendaA, fazendaB, fazendaRollback, removida, animalA, animalB, animalRemovido]);
     await pool.query('INSERT INTO dadosreproducao (id_reproducao,id_propriedade,id_bufala,dt_evento) VALUES ($1,$2,$3,now())',
       [coberturaB, fazendaB, animalB]);
     await pool.query("INSERT INTO medicacoes (id_medicacao,id_propriedade,tipo_tratamento,medicacao) VALUES ($1,$2,'VACINACAO','Vacina B')",
@@ -154,13 +164,22 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query("INSERT INTO alimentacaodef (id_aliment_def,id_propriedade,tipo_alimentacao) VALUES ($1,$2,'Silagem')", [definicaoB, fazendaB]);
     await pool.query('INSERT INTO alimregistro (id_registro,id_propriedade,id_grupo,id_aliment_def,quantidade,dt_registro) VALUES ($1,$2,$3,$4,4,now())',
       [registroB, fazendaB, grupoB, definicaoB]);
-    await pool.query("INSERT INTO lote(id_propriedade, nome_lote) VALUES ($1,'Lote A'),($2,'Lote B')", [fazendaA, fazendaB]);
+    await pool.query("INSERT INTO lote(id_lote,id_propriedade,nome_lote,updated_at,deleted_at) VALUES (gen_random_uuid(),$1,'Lote A',null,null),($3,$2,'Lote B',null,null),($4,$2,'Lote removido',now(),now())",
+      [fazendaA, fazendaB, loteB, loteRemovidoB]);
+    await pool.query('INSERT INTO movlote (id_movimento,id_propriedade,id_grupo,id_lote_atual,dt_entrada) VALUES ($1,$2,$3,$4,now())',
+      [movimentoB, fazendaB, grupoB, loteB]);
+    await pool.query(`
+      INSERT INTO alertas (id_alerta,id_propriedade,animal_id,motivo,nicho,data_alerta,updated_at)
+      VALUES ($1,$3,$5,'Alerta A','MANEJO',now(),null),($2,$4,$6,'Alerta B','MANEJO',now(),null)
+    `, [alertaA, alertaB, fazendaA, fazendaB, animalA, animalB]);
     const migracaoRls = readFileSync('drizzle/0009_rls-rebanho.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRls);
     const migracaoRlsDominios = readFileSync('drizzle/0010_rls-reproducao-saude-zootecnia.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRlsDominios);
     const migracaoProducaoAlimentacao = readFileSync('drizzle/0011_rls-producao-leite-alimentacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoProducaoAlimentacao);
+    const migracaoAlertasMovLote = readFileSync('drizzle/0012_rls-alertas-movimentacoes-lote.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoAlertasMovLote);
     urlApi = new URL(url!);
     urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
     const db = { db: drizzle(pool, { schema }) } as any;
@@ -272,10 +291,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
           .expect(({ body }) => expect(body.propriedades.map(item => item.idPropriedade)).toEqual([fazendaB])),
       ]);
 
-      const { rows: [loteB] } = await pool.query('SELECT id_lote FROM lote WHERE id_propriedade = $1', [fazendaB]);
       await api.get('/lotes/propriedade/' + fazendaA).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(200)
         .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ nomeLote: 'Lote A' })]));
-      await api.get('/lotes/' + loteB.id_lote).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(404);
+      await api.get('/lotes/' + loteB).set('Authorization', proprietarioA).set('X-Organizacao-Id', orgA).expect(404);
 
       const consultaOrdenhas = { propriedadeId: fazendaB, updated_at: '2000-01-01T00:00:00.000Z' };
       await api.get('/sync/ordenha').query(consultaOrdenhas).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
@@ -358,6 +376,112 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       expect(body).toMatchObject({ idPropriedade: fazendaB, idGrupo: grupoB, idAlimentDef: definicaoB });
       const { rows } = await pool.query('SELECT id_propriedade FROM alimregistro WHERE id_registro = $1', [body.idRegistro]);
       expect(rows).toEqual([{ id_propriedade: fazendaB }]);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('isola alertas e movimentações e sincroniza exclusões somente na organização selecionada', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const bearer = 'Bearer ' + sign({ sub: 'auth-funcionario' }, segredo);
+      const alerta = '/alertas/' + alertaB;
+      const movimento = '/mov-lote/' + movimentoB;
+
+      await api.get(alerta).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200);
+      await api.patch(alerta + '/visto?status=true').set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      await api.get(movimento).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200);
+      await api.get(movimento).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      await api.delete(movimento).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      await api.get('/mov-lote/historico/grupo/' + grupoB).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body.total_movimentacoes).toBe(1));
+
+      await api.delete(alerta).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(204);
+      await api.get(alerta).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(404);
+      const querySync = { propriedadeId: fazendaB, updated_at: '2000-01-01T00:00:00.000Z' };
+      await api.get('/sync/alertas').query(querySync).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body).toEqual([
+          expect.objectContaining({ idAlerta: alertaB, deletedAt: expect.any(String) }),
+        ]));
+      await api.get('/sync/alertas').query(querySync).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      const syncPaginado = '/sync/' + fazendaB + '/alertas';
+      await api.get(syncPaginado).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => {
+          expect(body.meta.total).toBe(1);
+          expect(body.data).toEqual([expect.objectContaining({ id: alertaB, deleted_at: expect.any(String) })]);
+        });
+      await api.get(syncPaginado).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+      await api.get('/sync/lotes').query(querySync).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body).toEqual([
+          expect.objectContaining({ idLote: loteRemovidoB, deletedAt: expect.any(String) }),
+        ]));
+      await api.get('/sync/lotes').query(querySync).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
+    } finally {
+      await app.close();
+    }
+  });
+
+  it('executa os jobs reais com acesso por propriedade e sem duplicar alertas pendentes', async () => {
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: 'segredo-local-de-teste' }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    const listarAlertasDoJob = () => pool.query(`
+      SELECT id_propriedade, animal_id FROM alertas
+      WHERE tipo_evento_origem = 'DADOS_SANITARIOS' ORDER BY id_propriedade
+    `);
+    try {
+      await app.init();
+      await pool.query("UPDATE dadossanitarios SET necessita_retorno = true, dt_retorno = now() + interval '1 day' WHERE id_sanit = $1", [vacinaB]);
+      await pool.query(`
+        INSERT INTO dadossanitarios (id_sanit,id_propriedade,id_bufalo,dt_aplicacao,necessita_retorno,dt_retorno)
+        VALUES (gen_random_uuid(),$1,$3,now(),true,now() + interval '1 day'),
+               (gen_random_uuid(),$2,$4,now(),true,now() + interval '1 day')
+      `, [fazendaA, removida, animalA, animalRemovido]);
+
+      const scheduler = app.get(AlertasScheduler);
+      const database = app.get(DatabaseService);
+      const clienteLock = await database.getPool().connect();
+      const chave = 'alertas:00:00:' + fazendaB;
+      try {
+        await clienteLock.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [chave]);
+        await scheduler.verificarTratamentos();
+        expect((await listarAlertasDoJob()).rows).toEqual([{ id_propriedade: fazendaA, animal_id: animalA }]);
+      } finally {
+        try {
+          await clienteLock.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [chave]);
+        } finally {
+          clienteLock.release();
+        }
+      }
+
+      await scheduler.verificarTratamentos();
+      await scheduler.verificarTratamentos();
+      const { rows } = await listarAlertasDoJob();
+      expect(rows).toHaveLength(2);
+      expect(rows).toEqual(expect.arrayContaining([
+        { id_propriedade: fazendaA, animal_id: animalA },
+        { id_propriedade: fazendaB, animal_id: animalB },
+      ]));
+      expect((await database.db.execute(sql`SELECT id_alerta FROM alertas`)).rows).toEqual([]);
+
+      await pool.query(`
+        UPDATE bufalo SET nivel_maturidade = 'B', dt_nascimento = now() - interval '5 years', sexo = 'F', status = true
+        WHERE id_bufalo IN ($1,$2,$3)
+      `, [animalA, animalB, animalRemovido]);
+      await app.get(BufaloScheduler).handleMaturityUpdate();
+      const { rows: maturidade } = await pool.query('SELECT id_bufalo, nivel_maturidade FROM bufalo WHERE id_bufalo IN ($1,$2,$3)',
+        [animalA, animalB, animalRemovido]);
+      expect(Object.fromEntries(maturidade.map(item => [item.id_bufalo, item.nivel_maturidade])))
+        .toEqual({ [animalA]: 'V', [animalB]: 'V', [animalRemovido]: 'B' });
     } finally {
       await app.close();
     }

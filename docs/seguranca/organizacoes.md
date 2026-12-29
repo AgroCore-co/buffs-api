@@ -39,4 +39,12 @@ Aplique `0011_rls-producao-leite-alimentacao.sql` após a `0010` no PostgreSQL l
 
 As chaves estrangeiras compostas continuam exigindo a mesma propriedade entre ordenha, animal e ciclo, entre retirada e laticínio, e entre registro alimentar, grupo e definição. O cadastro de alimentação conserva a transação que valida os vínculos e grava o registro. A sincronização usa o escopo da requisição e os alertas de produção mantêm o escopo da propriedade do job.
 
-Para reverter a `0011` no PostgreSQL local, remova a política `buffs_api_escopo_propriedade` das sete tabelas na mesma transação.
+Para reverter a `0011` no PostgreSQL local, reverta primeiro a `0012`, se estiver aplicada. Em seguida, remova a política `buffs_api_escopo_propriedade` das sete tabelas na mesma transação.
+
+## RLS em alertas e movimentações de lote
+
+Aplique `0012_rls-alertas-movimentacoes-lote.sql` após a `0011` no PostgreSQL local. As políticas restringem leituras e gravações de `alertas` e `movlote` ao escopo da propriedade. Os vínculos de alertas com animais e de movimentações com grupos e lotes de origem e destino continuam validados pelas chaves estrangeiras compostas.
+
+O job de alertas consulta e grava registros na propriedade agendada. Os testes executam os agendadores de tratamentos e de maturidade com o papel restrito, incluindo o bloqueio de uma propriedade, a deduplicação de alertas pendentes e a exclusão de propriedades removidas. As rotas de sincronização de alertas e lotes preservam os marcadores de exclusão lógica dentro do escopo autenticado. As movimentações são consultadas nas rotas de `/mov-lote`.
+
+Para reverter a `0012` no PostgreSQL local, remova a política `buffs_api_escopo_propriedade` das duas tabelas na mesma transação.
