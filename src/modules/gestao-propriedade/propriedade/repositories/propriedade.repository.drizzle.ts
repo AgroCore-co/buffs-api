@@ -2,10 +2,11 @@ import { ForbiddenException, HttpException, Injectable, InternalServerErrorExcep
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
 import { eq, and, inArray, isNull, sql } from 'drizzle-orm';
-import { endereco, organizacao, propriedade, usuarioorganizacao, usuariopropriedade } from 'src/database/schema';
+import { propriedade, usuarioorganizacao, usuariopropriedade } from 'src/database/schema';
 import { CreatePropriedadeDto } from '../dto/create-propriedade.dto';
 import { UpdatePropriedadeDto } from '../dto/update-propriedade.dto';
 
+import { criarOrganizacaoComAdministrador } from '../../../../core/organizacao/organizacao.repository';
 import { contextoOrganizacao } from '../../../../core/organizacao/contexto-organizacao';
 
 /**
@@ -35,21 +36,17 @@ export class PropriedadeRepositoryDrizzle {
           if (vinculos.length > 0) {
             throw new ForbiddenException('Selecione a organização antes de cadastrar uma propriedade.');
           }
-          const [nova] = await tx.insert(organizacao).values({ nome: createPropriedadeDto.nome }).returning();
-          idOrganizacao = nova.idOrganizacao;
-          await tx.insert(usuarioorganizacao).values({ idUsuario: idDono, idOrganizacao, cargo: 'ADMIN' });
+          idOrganizacao = await criarOrganizacaoComAdministrador(tx, createPropriedadeDto.nome);
+          await tx.execute(sql`SELECT set_config('buffs.organizacao_id', ${idOrganizacao}, true)`);
         }
         const [vinculo] = await tx.select({ cargo: usuarioorganizacao.cargo }).from(usuarioorganizacao)
           .where(and(eq(usuarioorganizacao.idOrganizacao, idOrganizacao), eq(usuarioorganizacao.idUsuario, idDono))).for('share');
         if (vinculo?.cargo !== 'ADMIN') throw new ForbiddenException('Apenas administradores podem cadastrar propriedades na organização.');
 
-        const [local] = await tx.select({ criador: endereco.idCriador }).from(endereco)
-          .where(and(eq(endereco.idEndereco, createPropriedadeDto.idEndereco), isNull(endereco.deletedAt))).for('update');
-        const usos = await tx.selectDistinct({ id: propriedade.idOrganizacao }).from(propriedade)
-          .where(eq(propriedade.idEndereco, createPropriedadeDto.idEndereco));
-        if (!local || usos.some(uso => uso.id !== idOrganizacao) || (usos.length === 0 && local.criador !== idDono)) {
-          throw new ForbiddenException('Endereço indisponível para esta organização.');
-        }
+        const { rows: [endereco] } = await tx.execute<{ disponivel: boolean }>(
+          sql`SELECT buffs_endereco_para_propriedade(${createPropriedadeDto.idEndereco}::uuid, ${idOrganizacao}::uuid) AS disponivel`,
+        );
+        if (!endereco.disponivel) throw new ForbiddenException('Endereço indisponível para esta organização.');
 
         const [novaPropriedade] = await tx.insert(propriedade).values({
           nome: createPropriedadeDto.nome,

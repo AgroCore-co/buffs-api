@@ -7,8 +7,6 @@ import { AlertaManejoService } from './services/alerta-manejo.service';
 import { AlertaClinicoService } from './services/alerta-clinico.service';
 import { DatabaseService } from '../../core/database/database.service';
 import { executarComLockAgendamento } from '../../core/database/lock-agendamento';
-import { isNull } from 'drizzle-orm';
-import { propriedade } from '../../database/schema';
 import { getErrorMessage, getErrorStack } from 'src/core/utils/error.utils';
 
 /**
@@ -223,18 +221,8 @@ export class AlertasScheduler implements OnModuleInit {
    */
   private async getPropriedadesAtivas(): Promise<{ id_propriedade: string; nome: string }[]> {
     try {
-      const propriedades = await this.databaseService.db.query.propriedade.findMany({
-        where: isNull(propriedade.deletedAt),
-        columns: {
-          idPropriedade: true,
-          nome: true,
-        },
-      });
-
-      return propriedades.map((p) => ({
-        id_propriedade: p.idPropriedade,
-        nome: p.nome,
-      }));
+      const propriedades = await this.databaseService.listarPropriedadesParaJobs();
+      return propriedades.map(p => ({ id_propriedade: p.id, nome: p.nome }));
     } catch (error: unknown) {
       this.logger.error('❌ Erro crítico ao buscar propriedades:', error);
       return [];

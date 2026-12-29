@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { ForbiddenException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { endereco, propriedade } from 'src/database/schema';
 import { CreateEnderecoDto } from '../dto/create-endereco.dto';
@@ -34,6 +34,7 @@ export class EnderecoRepositoryDrizzle {
         .returning();
       return result;
     } catch (error) {
+      if (error?.cause?.code === '42501') throw new ForbiddenException('Sem permissão para cadastrar endereço nesta organização.');
       throw new InternalServerErrorException(`[EnderecoRepository] Erro ao criar endereço: ${error.message}`);
     }
   }
@@ -127,7 +128,8 @@ export class EnderecoRepositoryDrizzle {
    * Remove um endereço (soft delete)
    */
   async remover(id: string) {
-    await this.databaseService.db.update(endereco).set({ deletedAt: new Date().toISOString() }).where(eq(endereco.idEndereco, id));
-    return true;
+    const [result] = await this.databaseService.db.update(endereco).set({ deletedAt: new Date().toISOString() })
+      .where(and(eq(endereco.idEndereco, id), isNull(endereco.deletedAt))).returning({ id: endereco.idEndereco });
+    return !!result;
   }
 }

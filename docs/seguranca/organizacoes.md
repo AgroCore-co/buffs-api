@@ -47,4 +47,14 @@ Aplique `0012_rls-alertas-movimentacoes-lote.sql` após a `0011` no PostgreSQL l
 
 O job de alertas consulta e grava registros na propriedade agendada. Os testes executam os agendadores de tratamentos e de maturidade com o papel restrito, incluindo o bloqueio de uma propriedade, a deduplicação de alertas pendentes e a exclusão de propriedades removidas. As rotas de sincronização de alertas e lotes preservam os marcadores de exclusão lógica dentro do escopo autenticado. As movimentações são consultadas nas rotas de `/mov-lote`.
 
-Para reverter a `0012` no PostgreSQL local, remova a política `buffs_api_escopo_propriedade` das duas tabelas na mesma transação.
+Para reverter a `0012` no PostgreSQL local, reverta primeiro a `0013`, se estiver aplicada. Em seguida, remova a política `buffs_api_escopo_propriedade` das duas tabelas na mesma transação.
+
+## RLS em propriedades, endereços e vínculos
+
+Aplique `0013_rls-propriedades-enderecos-vinculos.sql` após a `0012` no PostgreSQL local, com o papel responsável pelas tabelas. O RLS protege propriedades, endereços, a lista de organizações e os vínculos com organizações e propriedades.
+
+- A descoberta de organizações usa a identidade autenticada antes de ler o cabeçalho de seleção. Um administrador pode revogar um membro na organização ativa. A revogação remove os vínculos com as propriedades daquela organização e vale para as requisições subsequentes da mesma sessão, incluindo a leitura do endereço da fazenda no perfil do usuário.
+- Na primeira propriedade, a organização, o vínculo administrativo e a fazenda são gravados na mesma transação. O endereço anterior ao vínculo pertence ao seu criador e pode ser editado após o vínculo com uma fazenda autorizada. Endereços legados compartilhados podem ser lidos pelos usuários autorizados nas respectivas fazendas. A edição e a exclusão ficam bloqueadas enquanto o endereço estiver vinculado a organizações diferentes.
+- Os jobs obtêm apenas chaves e nomes de propriedades ativas antes de iniciar. A execução de cada job continua restrita à propriedade agendada. As funções auxiliares com privilégios do proprietário usam caminho de busca fixo e ficam reservadas ao papel da API entre os papéis de execução.
+
+As regressões locais cobrem cadastro de proprietário com autenticação simulada, cadastro de endereço, primeira propriedade, revogação e continuidade dos jobs.

@@ -1,7 +1,14 @@
 import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { organizacao, usuarioorganizacao } from '../../database/schema';
+
+type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+
+export async function criarOrganizacaoComAdministrador(tx: Transacao, nome: string): Promise<string> {
+  const { rows: [nova] } = await tx.execute<{ id: string }>(sql`SELECT buffs_criar_organizacao(${nome}::varchar) AS id`);
+  return nova.id;
+}
 
 @Injectable()
 export class OrganizacaoRepository {
@@ -16,10 +23,10 @@ export class OrganizacaoRepository {
       .where(eq(usuarioorganizacao.idUsuario, idUsuario)).orderBy(organizacao.nome, organizacao.idOrganizacao);
   }
 
-  async criar(idUsuario: string, nome: string) {
+  async criar(nome: string) {
     return this.database.db.transaction(async tx => {
-      const [nova] = await tx.insert(organizacao).values({ nome }).returning();
-      await tx.insert(usuarioorganizacao).values({ idOrganizacao: nova.idOrganizacao, idUsuario, cargo: 'ADMIN' });
+      const id = await criarOrganizacaoComAdministrador(tx, nome);
+      const [nova] = await tx.select().from(organizacao).where(eq(organizacao.idOrganizacao, id));
       return nova;
     });
   }

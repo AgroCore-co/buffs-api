@@ -31,9 +31,9 @@ export class OrganizacaoController {
 
   @Post()
   @ForaDoEscopoOrganizacao()
-  criar(@User('id_usuario') idUsuario: string, @User('cargo') cargo: Cargo, @Body() dto: CriarOrganizacaoDto) {
+  criar(@User('cargo') cargo: Cargo, @Body() dto: CriarOrganizacaoDto) {
     if (cargo !== Cargo.PROPRIETARIO) throw new ForbiddenException('A criação de organizações é reservada a contas de proprietário.');
-    return this.organizacoes.criar(idUsuario, dto.nome);
+    return this.organizacoes.criar(dto.nome);
   }
 
   @Get('membros')

@@ -8,11 +8,16 @@ export class ContextoOrganizacaoInterceptor implements NestInterceptor {
   constructor(private readonly database: DatabaseService) {}
 
   intercept(context: ExecutionContext, next: CallHandler) {
-    const { organizacao } = context.switchToHttp().getRequest<{ organizacao?: ContextoOrganizacao }>();
-    if (!organizacao) return next.handle();
-
-    return defer(() => contextoOrganizacao.run(organizacao, () =>
-      this.database.executarComoUsuario(organizacao, () => lastValueFrom(next.handle(), { defaultValue: undefined })),
-    ));
+    const { organizacao, user } = context.switchToHttp()
+      .getRequest<{ organizacao?: ContextoOrganizacao; user?: { id_usuario?: string } }>();
+    const executar = () => lastValueFrom(next.handle(), { defaultValue: undefined });
+    if (organizacao) {
+      return defer(() => contextoOrganizacao.run(organizacao, () => this.database.executarComoUsuario(organizacao, executar)));
+    }
+    const idUsuario = user?.id_usuario;
+    if (idUsuario) {
+      return defer(() => this.database.executarComoUsuario({ idUsuario, idOrganizacao: null }, executar));
+    }
+    return next.handle();
   }
 }

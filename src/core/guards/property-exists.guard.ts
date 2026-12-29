@@ -13,11 +13,12 @@ export class PropertyExistsGuard implements CanActivate {
 
     if (!id) return true; // sem param, outro guard ou pipe lida
 
-    const exists = await this.db.db.query.propriedade.findFirst({
+    const consultar = () => this.db.db.query.propriedade.findFirst({
       where: eq(propriedade.idPropriedade, id),
       columns: { idPropriedade: true },
     });
 
+    const exists = request.organizacao ? await this.db.executarComoUsuario(request.organizacao, consultar) : await consultar();
     if (!exists) throw new NotFoundException(`Propriedade ${id} não encontrada`);
     return true;
   }

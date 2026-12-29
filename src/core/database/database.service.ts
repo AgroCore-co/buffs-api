@@ -138,6 +138,11 @@ export class DatabaseService implements OnModuleInit, OnModuleDestroy {
     }
   }
 
+  async listarPropriedadesParaJobs() {
+    const { rows } = await this.db.execute<{ id: string; nome: string }>(sql`SELECT id, nome FROM buffs_propriedades_para_jobs()`);
+    return rows;
+  }
+
   getDb() {
     return this.db;
   }

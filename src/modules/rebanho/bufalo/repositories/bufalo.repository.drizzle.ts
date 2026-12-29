@@ -981,8 +981,7 @@ export class BufaloRepositoryDrizzle {
   }
 
   async listarPropriedadesAtivasParaMaturidade() {
-    return this.databaseService.db.select({ id: propriedade.idPropriedade }).from(propriedade)
-      .where(isNull(propriedade.deletedAt));
+    return this.databaseService.listarPropriedadesParaJobs();
   }
 
   async paginaParaMaturidade(idPropriedade: string, depois?: string) {

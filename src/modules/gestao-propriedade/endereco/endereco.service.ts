@@ -1,4 +1,4 @@
-import { Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
+import { ForbiddenException, Injectable, InternalServerErrorException, NotFoundException } from '@nestjs/common';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { CreateEnderecoDto } from './dto/create-endereco.dto';
@@ -22,6 +22,7 @@ export class EnderecoService {
       const novoEndereco = await this.enderecoRepo.criar(createEnderecoDto, idCriador);
       return formatDateFields(novoEndereco);
     } catch (error) {
+      if (error instanceof ForbiddenException) throw error;
       this.logger.logError(error, { module: 'Endereco', method: 'create' });
       throw new InternalServerErrorException('Falha ao criar endereço.');
     }
@@ -97,8 +98,10 @@ export class EnderecoService {
 
     try {
       const enderecoAtualizado = await this.enderecoRepo.atualizar(id, updateEnderecoDto);
+      if (!enderecoAtualizado) throw new NotFoundException('Endereço não encontrado.');
       return formatDateFields(enderecoAtualizado);
     } catch (error) {
+      if (error instanceof NotFoundException) throw error;
       this.logger.logError(error, { module: 'Endereco', method: 'update', id });
       throw new InternalServerErrorException('Falha ao atualizar endereço.');
     }
@@ -108,9 +111,10 @@ export class EnderecoService {
     await this.exigirEscopoDeEdicao(id, user, [Cargo.PROPRIETARIO]);
 
     try {
-      await this.enderecoRepo.remover(id);
+      if (!await this.enderecoRepo.remover(id)) throw new NotFoundException('Endereço não encontrado.');
       return { message: 'Endereço deletado com sucesso.' };
     } catch (error) {
+      if (error instanceof NotFoundException) throw error;
       this.logger.logError(error, { module: 'Endereco', method: 'remove', id });
       throw new InternalServerErrorException('Falha ao remover endereço.');
     }

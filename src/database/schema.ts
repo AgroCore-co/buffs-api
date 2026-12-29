@@ -770,6 +770,7 @@ export const propriedade = pgTable(
   (table) => [
     unique('uq_propriedade_organizacao').on(table.idPropriedade, table.idOrganizacao),
     index('idx_propriedade_organizacao').on(table.idOrganizacao),
+    index('idx_propriedade_endereco').on(table.idEndereco),
     foreignKey({ columns: [table.idOrganizacao], foreignColumns: [organizacao.idOrganizacao], name: 'fk_propriedade_organizacao' }),
     foreignKey({
       columns: [table.idOrganizacao, table.idDono],

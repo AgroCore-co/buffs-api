@@ -12,7 +12,7 @@ describe('Acesso ao dashboard', () => {
 
   it('bloqueia acesso quando a propriedade não pertence ao escopo do usuário', async () => {
     const auth = { getUserId: jest.fn().mockResolvedValue('usuario'), validatePropriedadeAccess: jest.fn().mockRejectedValue(new NotFoundException()) };
-    const guard = new DashboardPropertyAccessGuard(auth as any);
+    const guard = new DashboardPropertyAccessGuard(auth as any, {} as any);
     const context = { switchToHttp: () => ({ getRequest: () => ({ user: { sub: 'auth' }, params: { id_propriedade: 'outra' } }) }) };
     await expect(guard.canActivate(context as any)).rejects.toBeInstanceOf(NotFoundException);
     expect(auth.validatePropriedadeAccess).toHaveBeenCalledWith('usuario', 'outra');

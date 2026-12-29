@@ -18,7 +18,10 @@ CREATE ROLE authenticator NOLOGIN;
 CREATE ROLE service_role NOLOGIN BYPASSRLS;
 CREATE ROLE legado NOLOGIN;
 GRANT legado TO authenticated;
-CREATE TABLE propriedade (id_propriedade uuid PRIMARY KEY, id_dono uuid, nome text, deleted_at timestamptz);
+CREATE TABLE propriedade (
+  id_propriedade uuid PRIMARY KEY, id_dono uuid, nome varchar(100), id_endereco uuid,
+  p_abcb boolean, tipo_manejo varchar, updated_at timestamptz, deleted_at timestamptz
+);
 CREATE TABLE grupo (id_grupo uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE lote (id_lote uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid);
 CREATE TABLE industria (id_industria uuid PRIMARY KEY, id_propriedade uuid);
@@ -39,9 +42,12 @@ CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid, id_medi
 CREATE TABLE alimregistro (id_registro uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_aliment_def uuid);
 CREATE TABLE estoqueleite (id_estoque uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE dadoszootecnicos (id_zootec uuid PRIMARY KEY, id_bufalo uuid REFERENCES bufalo);
-CREATE TABLE endereco (id_endereco uuid PRIMARY KEY);
+CREATE TABLE endereco (
+  id_endereco uuid PRIMARY KEY, pais varchar, estado varchar, cidade varchar, bairro varchar, rua varchar,
+  cep varchar, numero varchar, ponto_referencia varchar, deleted_at timestamptz
+);
 CREATE TABLE raca (id_raca uuid PRIMARY KEY);
-CREATE TABLE usuario (id_usuario uuid PRIMARY KEY, cargo varchar);
+CREATE TABLE usuario (id_usuario uuid PRIMARY KEY, cargo varchar, id_endereco uuid);
 CREATE TABLE usuariopropriedade (id_usuario uuid, id_propriedade uuid, PRIMARY KEY(id_usuario, id_propriedade));
 CREATE TABLE etl_jobs (id uuid PRIMARY KEY);
 CREATE TABLE fora_da_lista (id uuid PRIMARY KEY);
@@ -563,6 +569,87 @@ $$;
 RESET SESSION AUTHORIZATION;
 SQL
 echo 'Regressões de RLS por organização em alertas e movimentações de lote aprovadas.'
+
+# Simula as concessões padrão de funções em public no Supabase.
+"${psql[@]}" -c 'ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT EXECUTE ON FUNCTIONS TO anon, authenticated, service_role'
+"${psql[@]}" < "$root/drizzle/0013_rls-propriedades-enderecos-vinculos.sql"
+"${psql[@]}" <<'SQL'
+INSERT INTO usuario (id_usuario,cargo) VALUES ('10000000-0000-4000-8000-000000000004','PROPRIETARIO');
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$
+DECLARE
+  a uuid := '00000000-0000-4000-8000-000000000001';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  membro uuid := '10000000-0000-4000-8000-000000000003';
+  dono_a uuid := '10000000-0000-4000-8000-000000000001';
+  novo_dono uuid := '10000000-0000-4000-8000-000000000004';
+  endereco_novo uuid := gen_random_uuid();
+  fazenda_nova uuid := gen_random_uuid();
+  org_a uuid;
+  org_b uuid;
+  org_nova uuid;
+BEGIN
+  IF EXISTS (SELECT FROM propriedade) OR EXISTS (SELECT FROM endereco) OR EXISTS (SELECT FROM organizacao)
+    OR EXISTS (SELECT FROM usuarioorganizacao) OR EXISTS (SELECT FROM usuariopropriedade) THEN
+    RAISE EXCEPTION 'Leitura administrativa sem identidade';
+  END IF;
+  IF (SELECT count(*) FROM buffs_propriedades_para_jobs()) <> 3 THEN
+    RAISE EXCEPTION 'Descoberta de propriedades para jobs indisponível';
+  END IF;
+
+  PERFORM set_config('buffs.usuario_id', membro::text, true);
+  IF (SELECT count(*) FROM usuarioorganizacao) <> 2 OR EXISTS (SELECT FROM buffs_propriedades_para_jobs()) THEN
+    RAISE EXCEPTION 'A descoberta autenticada deve devolver apenas os vínculos do usuário';
+  END IF;
+  SELECT id_organizacao INTO STRICT org_a FROM propriedade WHERE id_propriedade = a;
+  SELECT id_organizacao INTO STRICT org_b FROM propriedade WHERE id_propriedade = b;
+  PERFORM set_config('buffs.organizacao_id', org_a::text, true);
+  BEGIN
+    UPDATE usuarioorganizacao SET cargo = 'ADMIN' WHERE id_usuario = membro AND id_organizacao = org_a;
+    RAISE EXCEPTION 'Autoatribuição de administrador aceita';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  IF (SELECT array_agg(id_propriedade) FROM propriedade) IS DISTINCT FROM ARRAY[a] THEN
+    RAISE EXCEPTION 'Membro acessou fazenda de outra organização ou sem vínculo';
+  END IF;
+
+  PERFORM set_config('buffs.usuario_id', dono_a::text, true);
+  DELETE FROM usuarioorganizacao WHERE id_usuario = membro AND id_organizacao = org_a;
+  IF NOT FOUND THEN RAISE EXCEPTION 'Administrador não conseguiu revogar o vínculo'; END IF;
+  PERFORM set_config('buffs.usuario_id', membro::text, true);
+  IF EXISTS (SELECT FROM propriedade) OR EXISTS (SELECT FROM usuariopropriedade) OR EXISTS (SELECT FROM alertas) THEN
+    RAISE EXCEPTION 'Acesso permaneceu após revogação na organização ativa';
+  END IF;
+  PERFORM set_config('buffs.organizacao_id', org_b::text, true);
+  IF (SELECT array_agg(id_propriedade) FROM propriedade) IS DISTINCT FROM ARRAY[b] THEN
+    RAISE EXCEPTION 'Revogação afetou a outra organização do usuário';
+  END IF;
+
+  PERFORM set_config('buffs.usuario_id', novo_dono::text, true);
+  PERFORM set_config('buffs.organizacao_id', '', true);
+  INSERT INTO endereco (id_endereco,id_criador,cidade) VALUES (endereco_novo,novo_dono,'Endereço inicial');
+  UPDATE endereco SET cidade = 'Outro endereço' WHERE id_endereco = endereco_novo;
+  IF FOUND THEN RAISE EXCEPTION 'Rascunho de endereço foi alterado antes do vínculo'; END IF;
+  org_nova := buffs_criar_organizacao('Organização inicial');
+  PERFORM set_config('buffs.organizacao_id', org_nova::text, true);
+  INSERT INTO propriedade (id_propriedade,id_organizacao,id_dono,nome,id_endereco)
+    VALUES (fazenda_nova,org_nova,novo_dono,'Primeira fazenda',endereco_novo);
+  IF (SELECT array_agg(id_endereco) FROM endereco) IS DISTINCT FROM ARRAY[endereco_novo] THEN
+    RAISE EXCEPTION 'Endereço inicial indisponível após o vínculo';
+  END IF;
+END
+$$;
+RESET SESSION AUTHORIZATION;
+
+DO $$ BEGIN
+  IF has_function_privilege('anon','public.buffs_criar_organizacao(varchar)','EXECUTE')
+    OR has_function_privilege('authenticated','public.buffs_edita_endereco(uuid)','EXECUTE')
+    OR has_function_privilege('service_role','public.buffs_propriedades_para_jobs()','EXECUTE') THEN
+    RAISE EXCEPTION 'Função privilegiada acessível a outro papel de execução';
+  END IF;
+END $$;
+SQL
+echo 'Regressões de RLS por organização no cadastro e na revogação aprovadas.'
 
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'

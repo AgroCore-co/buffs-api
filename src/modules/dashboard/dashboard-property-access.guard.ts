@@ -1,11 +1,12 @@
 import { CanActivate, ExecutionContext, Injectable, NotFoundException } from '@nestjs/common';
+import { DatabaseService } from '../../core/database/database.service';
 import { AuthHelperService } from '../../core/services/auth-helper.service';
 
 import { contextoOrganizacao } from '../../core/organizacao/contexto-organizacao';
 
 @Injectable()
 export class DashboardPropertyAccessGuard implements CanActivate {
-  constructor(private readonly authHelper: AuthHelperService) {}
+  constructor(private readonly authHelper: AuthHelperService, private readonly database: DatabaseService) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
@@ -14,7 +15,7 @@ export class DashboardPropertyAccessGuard implements CanActivate {
     const userId = await this.authHelper.getUserId(request.user);
     const autorizar = () => this.authHelper.validatePropriedadeAccess(userId, propriedadeId);
     if (request.organizacao) {
-      await contextoOrganizacao.run(request.organizacao, autorizar);
+      await contextoOrganizacao.run(request.organizacao, () => this.database.executarComoUsuario(request.organizacao, autorizar));
     } else {
       await autorizar();
     }
