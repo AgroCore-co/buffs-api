@@ -39,14 +39,28 @@ jobs:
               if (auth.hostname !== projeto + '.supabase.co' || !(direto || pooler)) {
                 throw new Error('A EC2 não está configurada para o projeto Supabase de teste.');
               }
-              const client = new Client({ connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 8000 });
-              try {
-                await client.connect();
-                await client.query('SELECT id_organizacao FROM public.propriedade LIMIT 0');
-                await client.query('SELECT id_organizacao FROM public.usuarioorganizacao LIMIT 0');
-                console.log('Banco de teste e migração 0008 confirmados.');
-              } finally {
-                await client.end();
+              const classeLogin = decodeURIComponent(banco.username).split('.')[0] === 'buffs_api_login'
+                ? 'login restrito' : 'outro login';
+              console.log('Endpoint PostgreSQL: ' + banco.hostname + ':' + (banco.port || '5432') + ' (' + classeLogin + ').');
+              for (let tentativa = 1; tentativa <= 3; tentativa++) {
+                const client = new Client({
+                  connectionString: process.env.DATABASE_URL, connectionTimeoutMillis: 12000, query_timeout: 5000,
+                });
+                let etapa = 'conexão';
+                try {
+                  await client.connect();
+                  etapa = 'consulta';
+                  await client.query('SELECT id_organizacao FROM public.propriedade LIMIT 0');
+                  await client.query('SELECT id_organizacao FROM public.usuarioorganizacao LIMIT 0');
+                  console.log('Banco de teste e migração 0008 confirmados.');
+                  return;
+                } catch (error) {
+                  console.error('Falha em ' + etapa + ' no PostgreSQL, tentativa ' + tentativa + ': ' + (error.code ?? error.message));
+                  if (tentativa === 3 || (error.code && /^([0-9]{2}|[0-9][A-Z])/.test(error.code))) throw error;
+                } finally {
+                  await client.end();
+                }
+                await new Promise(resolve => setTimeout(resolve, 2000));
               }
             }
             verificar().catch(error => {
