@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
+import * as ExcelJS from 'exceljs';
 import { sign } from 'jsonwebtoken';
 import request = require('supertest');
 import { AppModule } from '../../../app.module';
@@ -112,6 +113,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       `);
     }
     await pool.query(`
+      ALTER TABLE bufalo ALTER COLUMN id_bufalo SET DEFAULT gen_random_uuid();
       ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid();
       ALTER TABLE alertas ALTER COLUMN id_alerta SET DEFAULT gen_random_uuid(),
         ALTER COLUMN visto SET DEFAULT false, ALTER COLUMN created_at SET DEFAULT now(),
@@ -877,4 +879,92 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   }, 20000);
 
+  it('isola as planilhas de búfalos por organização e indica as linhas com brinco duplicado', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    try {
+      await app.init();
+      const db = app.get(DatabaseService);
+      const { rows: [papel] } = await db.db.execute(sql`
+        SELECT session_user AS login, row_security_active('bufalo') AS rls
+      `);
+      expect(papel).toEqual({ login: loginApi, rls: true });
+
+      await pool.query("UPDATE bufalo SET nome = 'Cadastro A', brinco = 'CAD-001' WHERE id_bufalo = $1", [animalA]);
+      await pool.query("UPDATE bufalo SET nome = 'Cadastro B', brinco = 'CAD-002' WHERE id_bufalo = $1", [animalB]);
+      const api = request(app.getHttpServer());
+      const tokenA = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
+      const tokenB = 'Bearer ' + sign({ sub: 'auth-dono-b' }, segredo);
+      const rota = (propriedade: string) => `/propriedades/${propriedade}/data-ingestion/bufalos`;
+      const mimeXlsx = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+      const planilha = async (linhas: string[][]) => {
+        const arquivo = new ExcelJS.Workbook();
+        const aba = arquivo.addWorksheet('Búfalos');
+        aba.addRow(['nome', 'brinco', 'sexo']);
+        aba.addRows(linhas);
+        return Buffer.from(await arquivo.xlsx.writeBuffer());
+      };
+      const importar = (propriedade: string, token: string, organizacao: string, arquivo: Buffer) =>
+        api.post(rota(propriedade)).set('Authorization', token).set('X-Organizacao-Id', organizacao)
+          .attach('file', arquivo, { filename: 'bufalos.xlsx', contentType: mimeXlsx });
+      const exportar = (propriedade: string, token: string, organizacao: string) =>
+        api.get(rota(propriedade) + '/export').set('Authorization', token).set('X-Organizacao-Id', organizacao);
+
+      const planilhaCruzada = await planilha([['Gravação indevida', 'ERR-001', 'F']]);
+      for (const [propriedade, token, organizacao] of [
+        [fazendaB, tokenA, orgA], [fazendaA, tokenB, orgB], [fazendaA, tokenB, orgA],
+      ]) {
+        await importar(propriedade, token, organizacao, planilhaCruzada).expect(403);
+        await exportar(propriedade, token, organizacao).expect(403);
+      }
+
+      const planilhaB = await planilha([['Novo B', 'COM-001', 'F']]);
+      await importar(fazendaB, tokenB, orgB, planilhaB).expect(200)
+        .expect({ totalRows: 1, imported: 1, skipped: 0, errors: [], warnings: [] });
+
+      const planilhaA = await planilha([
+        ['Novo A', 'COM-001', 'F'],
+        [],
+        ['Repetido A', ' com-001 ', 'M'],
+        ['Já cadastrado', 'CAD-001', 'F'],
+        ['Outra repetição', 'COM-001', 'F'],
+        ['Outro A', 'NOV-001', 'M'],
+      ]);
+      const { body } = await importar(fazendaA, tokenA, orgA, planilhaA).expect(200);
+      expect(body).toEqual({
+        totalRows: 5, imported: 2, skipped: 3, warnings: [],
+        errors: [
+          { row: 4, field: 'brinco', value: 'com-001', message: expect.stringContaining('3 ocorrências do brinco "com-001"') },
+          { row: 5, field: 'brinco', value: 'CAD-001', message: expect.stringContaining('2 ocorrências do brinco "CAD-001"') },
+          { row: 6, field: 'brinco', value: 'COM-001', message: expect.stringContaining('3 ocorrências do brinco "COM-001"') },
+        ],
+      });
+
+      const lerExportacao = async (propriedade: string, token: string, organizacao: string) => {
+        const { body: arquivo } = await exportar(propriedade, token, organizacao).responseType('blob')
+          .expect(200)
+          .expect('Content-Type', mimeXlsx)
+          .expect('Cache-Control', 'private, no-store');
+        const workbook = new ExcelJS.Workbook();
+        await workbook.xlsx.load(arquivo);
+        const [aba] = workbook.worksheets;
+        expect([aba.getCell('A1').value, aba.getCell('B1').value]).toEqual(['nome', 'brinco']);
+        const linhas: string[][] = [];
+        aba.eachRow((linha, numero) => {
+          if (numero > 1) linhas.push([linha.getCell(1).text, linha.getCell(2).text]);
+        });
+        return linhas.sort();
+      };
+      expect(await lerExportacao(fazendaA, tokenA, orgA))
+        .toEqual([['Cadastro A', 'CAD-001'], ['Novo A', 'COM-001'], ['Outro A', 'NOV-001']]);
+      expect(await lerExportacao(fazendaB, tokenB, orgB))
+        .toEqual([['Cadastro B', 'CAD-002'], ['Novo B', 'COM-001']]);
+    } finally {
+      await app.close();
+    }
+  }, 20000);
 });

@@ -27,6 +27,8 @@ O teste cria duas contas proprietárias, dois endereços e duas propriedades em 
 
 O segundo vínculo do funcionário é preparado no banco de teste para exercitar uma conta com dois escopos. O cadastro inicial, a autenticação no backend, as operações de negócio e a revogação são exercitados via HTTP.
 
+O teste HTTP de planilhas envia arquivos XLSX e lê o conteúdo dos arquivos exportados. Ele verifica o bloqueio de importações e exportações entre organizações, permite o mesmo brinco em propriedades distintas e confere o brinco, a contagem e a linha original de cada ocorrência rejeitada na resposta `errors`.
+
 ## Executar localmente
 
 Com o Docker local em execução e as dependências do backend instaladas (`npm ci`), execute o comando na raiz do backend.
