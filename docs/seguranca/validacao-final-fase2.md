@@ -40,3 +40,18 @@ npm run test:multitenancy
 O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0014` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
 
 Para rodar somente a auditoria e as regressões SQL, use `bash test/seguranca/integridade-e-papel-api-postgres.sh`.
+
+## Ensaio pontual de migração e restauração
+
+Na raiz do backend, com Docker local e as dependências instaladas, execute:
+
+```sh
+bash test/seguranca/integridade-e-papel-api-postgres.sh --ensaio-migracao
+```
+
+1. O roteiro cria um banco fictício local, prepara registros de duas organizações em potencial e aplica as migrações até a `0007`.
+2. Gera um dump dentro do contêiner e restaura em um banco separado. Compara o esquema, os privilégios e os dados do banco restaurado com os da origem. Os papéis PostgreSQL são compartilhados pelos dois bancos no mesmo contêiner.
+3. Aplica a `0008` na cópia e compara o conteúdo de todas as tabelas legadas, preservando os registros e os valores das colunas já existentes. As regressões conferem os vínculos e as políticas enquanto o roteiro aplica as migrações até a `0014`.
+4. Executa a auditoria de RLS no esquema migrado. A suíte da API usa um esquema de teste próprio no mesmo banco restaurado para validar a sincronização, os jobs de alertas e maturidade e a importação e exportação de búfalos com um login restrito.
+
+O ensaio usa o esquema sintético da suíte e credenciais temporárias. O contêiner e o dump são removidos ao sair. Para as próximas validações, use o comando regular `npm run test:multitenancy`.

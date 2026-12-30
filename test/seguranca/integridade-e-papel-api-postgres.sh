@@ -2,14 +2,14 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
 modo="${1:-}"
-if [[ $# -gt 1 || ( -n "$modo" && "$modo" != --com-api ) ]]; then
-  echo 'Uso: bash test/seguranca/integridade-e-papel-api-postgres.sh [--com-api]' >&2
+if [[ $# -gt 1 || ( -n "$modo" && "$modo" != --com-api && "$modo" != --ensaio-migracao ) ]]; then
+  echo 'Uso: bash test/seguranca/integridade-e-papel-api-postgres.sh [--com-api|--ensaio-migracao]' >&2
   exit 2
 fi
 
 opcoes_docker=(-e POSTGRES_HOST_AUTH_METHOD=trust)
 senha_postgres=''
-if [[ "$modo" == --com-api ]]; then
+if [[ -n "$modo" ]]; then
   senha_postgres="$(node -p "require('node:crypto').randomBytes(24).toString('hex')")"
   opcoes_docker=(-e POSTGRES_PASSWORD --publish 127.0.0.1::5432)
 fi
@@ -312,7 +312,38 @@ INSERT INTO dadoszootecnicos VALUES
   (gen_random_uuid(),NULL);
 SQL
 
+if [[ "$modo" == --ensaio-migracao ]]; then
+  echo 'Restaurando o banco fictício no estado da migração 0007.'
+  "${psql[@]}" -c 'CREATE DATABASE isolamento_api TEMPLATE template0'
+  docker exec "$container" pg_dump -U postgres -Fc -f /tmp/buffs-fase2.dump postgres
+  docker exec "$container" pg_restore -U postgres --exit-on-error --single-transaction \
+    -d isolamento_api /tmp/buffs-fase2.dump
+  if ! docker exec -i "$container" sh -es <<'SH'
+    pg_dump -U postgres postgres > /tmp/buffs-origem.sql
+    pg_dump -U postgres isolamento_api > /tmp/buffs-restaurado.sql
+    sed -i '/^\\restrict /d; /^\\unrestrict /d' /tmp/buffs-origem.sql /tmp/buffs-restaurado.sql
+    # Ao restaurar este CHECK, o PostgreSQL distribui o cast do array para seus elementos.
+    sed -i "/CONSTRAINT usuariopropriedade_cargo_valido/ s/(ARRAY\['GERENTE'::character varying, 'FUNCIONARIO'::character varying, 'VETERINARIO'::character varying\])::text\[\]/ARRAY[('GERENTE'::character varying)::text, ('FUNCIONARIO'::character varying)::text, ('VETERINARIO'::character varying)::text]/" /tmp/buffs-origem.sql
+    cmp -s /tmp/buffs-origem.sql /tmp/buffs-restaurado.sql
+SH
+  then
+    echo 'O esquema, os privilégios ou os dados da restauração diferem da origem.' >&2
+    exit 1
+  fi
+  psql+=(-d isolamento_api)
+  dados_antes="$("${psql[@]}" -Atq -f - < "$root/test/seguranca/comparar-dados-fase2.sql")"
+  echo 'Restauração conferida. Aplicando as migrações da fase 2 à cópia.'
+fi
+
 "${psql[@]}" < "$root/drizzle/0008_organizacoes-e-vinculos.sql"
+if [[ "$modo" == --ensaio-migracao ]]; then
+  dados_depois="$("${psql[@]}" -Atq -f - < "$root/test/seguranca/comparar-dados-fase2.sql")"
+  if [[ "$dados_antes" != "$dados_depois" ]]; then
+    echo 'A migração 0008 alterou os campos legados ou o conjunto de registros.' >&2
+    exit 1
+  fi
+  echo 'Dados legados preservados após a migração 0008.'
+fi
 "${psql[@]}" < "$root/drizzle/0009_rls-rebanho.sql"
 "${psql[@]}" < "$root/drizzle/0010_rls-reproducao-saude-zootecnia.sql"
 
@@ -890,13 +921,15 @@ END $$;
 SQL
 echo 'Regressões de saneamento e preservação dos registros aprovadas.'
 
-if [[ "$modo" == --com-api ]]; then
+if [[ -n "$modo" ]]; then
   endereco_postgres="$(docker port "$container" 5432/tcp)"
   if [[ ! "$endereco_postgres" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
     echo 'O PostgreSQL descartável precisa estar disponível em uma porta local.' >&2
     exit 1
   fi
-  "${psql[@]}" -c 'CREATE DATABASE isolamento_api'
+  if [[ "$modo" == --com-api ]]; then
+    "${psql[@]}" -c 'CREATE DATABASE isolamento_api'
+  fi
   echo 'Executando os testes de isolamento com o login restrito da API.'
   cd "$root"
   BUFFS_TEST_DATABASE_URL="postgresql://postgres:${senha_postgres}@${endereco_postgres}/isolamento_api" \
