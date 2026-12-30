@@ -755,6 +755,32 @@ RESET ROLE;
 SQL
 echo 'Regressões de perfis, catálogo global e bloqueio do ETL aprovadas.'
 
+# A tabela fora da lista serviu como controle negativo da migração 0006.
+"${psql[@]}" -c 'DROP TABLE public.fora_da_lista'
+auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
+"${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
+
+"${psql[@]}" -c 'GRANT SELECT (id_raca) ON public.raca TO legado'
+if diagnostico="$("${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" 2>&1)" ||
+   [[ "$diagnostico" != *"Privilégio inesperado de authenticated em public.raca."* ]]; then
+  echo 'A auditoria deveria detectar uma permissão de coluna herdada.' >&2
+  exit 1
+fi
+"${psql[@]}" -c 'REVOKE SELECT (id_raca) ON public.raca FROM legado'
+"${psql[@]}" -c 'DROP POLICY buffs_api_escopo_propriedade ON public.alertas'
+if diagnostico="$("${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" 2>&1)" ||
+   [[ "$diagnostico" != *"Políticas fora da configuração esperada em public.alertas."* ]]; then
+  echo 'A auditoria deveria identificar a falta de uma política restritiva.' >&2
+  exit 1
+fi
+"${psql[@]}" <<'SQL'
+CREATE POLICY buffs_api_escopo_propriedade ON public.alertas AS RESTRICTIVE TO buffs_api
+USING (public.buffs_acesso_propriedade(id_propriedade))
+WITH CHECK (public.buffs_acesso_propriedade(id_propriedade));
+SQL
+"${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" >/dev/null
+echo 'Auditoria final de RLS e permissões aprovada, incluindo os controles negativos.'
+
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'
 saneamento=("${psql[@]}" -d saneamento)

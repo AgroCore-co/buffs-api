@@ -1,0 +1,200 @@
+-- Auditoria somente leitura. Informe -v login_api=<login restrito da API>.
+\set ON_ERROR_STOP on
+BEGIN READ ONLY;
+SET LOCAL search_path = pg_catalog;
+SELECT set_config('buffs.audit_login', :'login_api', true) AS login_auditado;
+
+DO $$
+DECLARE
+  login_api name := current_setting('buffs.audit_login');
+  papel_api oid := 'buffs_api'::regrole;
+  rebanho text[] := ARRAY['bufalo','grupo','lote'];
+  operacionais text[] := ARRAY[
+    'alertas','alimentacaodef','alimregistro','ciclolactacao','coleta','dadoslactacao','dadosreproducao',
+    'dadossanitarios','dadoszootecnicos','estoqueleite','industria','materialgenetico','medicacoes','movlote'
+  ];
+  compartimentadas text[] := ARRAY['endereco','organizacao','propriedade','usuario','usuarioorganizacao','usuariopropriedade'];
+  tabelas text[] := rebanho || operacionais || compartimentadas || ARRAY['raca'];
+  tabela text;
+  relacao oid;
+  dono oid;
+  rls boolean;
+  papel name;
+  privilegio text;
+  colunas_update text[];
+  coluna name;
+  politicas_esperadas text[];
+  politicas_atuais text[];
+  rotina record;
+  rotinas_esperadas text[] := ARRAY[
+    'buffs_administra_perfil', 'buffs_autoria_operacao', 'buffs_cargo_organizacao',
+    'buffs_criar_organizacao', 'buffs_criar_perfil_proprietario', 'buffs_edita_endereco',
+    'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade', 'buffs_existe_perfil',
+    'buffs_gere_membros', 'buffs_gere_vinculo_propriedade', 'buffs_le_endereco',
+    'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
+  ];
+  rotinas_atuais text[];
+BEGIN
+  IF NOT EXISTS (
+    SELECT FROM pg_roles WHERE rolname = login_api AND rolcanlogin
+      AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb OR rolreplication)
+      AND pg_has_role(oid, papel_api, 'USAGE')
+  ) OR EXISTS (
+    SELECT FROM pg_roles r WHERE (r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR r.rolcreatedb OR r.rolreplication)
+      AND (pg_has_role(login_api, r.oid, 'SET') OR pg_has_role(login_api, r.oid, 'USAGE'))
+  ) OR has_schema_privilege(login_api, 'public', 'CREATE') THEN
+    RAISE EXCEPTION 'O login informado não é um papel restrito da API.';
+  END IF;
+
+  IF to_regclass('public.etl_jobs') IS NOT NULL THEN
+    tabelas := tabelas || ARRAY['etl_jobs'];
+  END IF;
+  FOR tabela IN
+    SELECT c.relname FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p','v','m','f')
+      AND c.relname <> ALL(tabelas)
+  LOOP
+    RAISE EXCEPTION 'Relação public.% precisa ser classificada na auditoria.', tabela;
+  END LOOP;
+
+  FOREACH tabela IN ARRAY tabelas LOOP
+    SELECT c.oid, c.relowner, c.relrowsecurity INTO relacao, dono, rls FROM pg_class c
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relname = tabela AND c.relkind IN ('r','p');
+    IF NOT FOUND OR NOT rls OR pg_has_role(login_api, dono, 'SET') OR pg_has_role(login_api, dono, 'USAGE') THEN
+      RAISE EXCEPTION 'RLS ausente ou contornável pelo login em public.%.', tabela;
+    END IF;
+
+    IF EXISTS (
+      SELECT FROM pg_class c CROSS JOIN LATERAL aclexplode(c.relacl) acl
+      WHERE c.oid = relacao AND acl.grantee = 0
+      UNION ALL
+      SELECT FROM pg_attribute a CROSS JOIN LATERAL aclexplode(a.attacl) acl
+      WHERE a.attrelid = relacao AND a.attnum > 0 AND NOT a.attisdropped AND acl.grantee = 0
+    ) THEN
+      RAISE EXCEPTION 'PUBLIC tem privilégio de tabela ou coluna em public.%.', tabela;
+    END IF;
+    FOR papel IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','authenticator') LOOP
+      IF pg_has_role(papel, papel_api, 'MEMBER') OR pg_has_role(papel, login_api, 'MEMBER')
+        OR has_table_privilege(papel, relacao, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+        OR has_any_column_privilege(papel, relacao, 'SELECT, INSERT, UPDATE, REFERENCES') THEN
+        RAISE EXCEPTION 'Privilégio inesperado de % em public.%.', papel, tabela;
+      END IF;
+    END LOOP;
+
+    FOREACH privilegio IN ARRAY ARRAY['SELECT','INSERT'] LOOP
+      IF has_table_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
+        (tabela <> 'etl_jobs' AND (privilegio = 'SELECT' OR tabela <> 'organizacao'))
+        OR has_any_column_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
+        (tabela <> 'etl_jobs' AND (privilegio = 'SELECT' OR tabela <> 'organizacao')) THEN
+        RAISE EXCEPTION 'Privilégio % inesperado da API em public.%.', privilegio, tabela;
+      END IF;
+    END LOOP;
+    IF has_table_privilege(login_api, relacao, 'TRUNCATE, REFERENCES, TRIGGER, MAINTAIN')
+      OR has_any_column_privilege(login_api, relacao, 'REFERENCES')
+      OR has_table_privilege(login_api, relacao, 'DELETE WITH GRANT OPTION')
+      OR has_any_column_privilege(login_api, relacao, 'SELECT WITH GRANT OPTION, INSERT WITH GRANT OPTION, UPDATE WITH GRANT OPTION')
+      OR has_table_privilege(login_api, relacao, 'DELETE') IS DISTINCT FROM (tabela IN ('usuarioorganizacao','usuariopropriedade')) THEN
+      RAISE EXCEPTION 'Privilégio administrativo ou DELETE inesperado da API em public.%.', tabela;
+    END IF;
+
+    colunas_update := CASE tabela
+      WHEN 'endereco' THEN ARRAY['pais','estado','cidade','bairro','rua','cep','numero','ponto_referencia','deleted_at']
+      WHEN 'propriedade' THEN ARRAY['nome','p_abcb','tipo_manejo','deleted_at','updated_at']
+      WHEN 'usuario' THEN ARRAY['nome','telefone','id_endereco','updated_at']
+      WHEN 'usuariopropriedade' THEN ARRAY['cargo']
+      WHEN 'organizacao' THEN ARRAY[]::text[]
+      WHEN 'etl_jobs' THEN ARRAY[]::text[]
+      ELSE NULL
+    END;
+    IF has_table_privilege(login_api, relacao, 'UPDATE') IS DISTINCT FROM (colunas_update IS NULL) THEN
+      RAISE EXCEPTION 'Privilégio UPDATE de tabela inesperado da API em public.%.', tabela;
+    END IF;
+    FOR coluna IN SELECT attname FROM pg_attribute WHERE attrelid = relacao AND attnum > 0 AND NOT attisdropped LOOP
+      IF has_column_privilege(login_api, relacao, coluna, 'UPDATE') IS DISTINCT FROM
+        (colunas_update IS NULL OR coluna = ANY(colunas_update)) THEN
+        RAISE EXCEPTION 'Privilégio UPDATE inesperado da API em public.%.%.', tabela, coluna;
+      END IF;
+    END LOOP;
+
+    politicas_esperadas := CASE
+      WHEN tabela = 'raca' THEN ARRAY[]::text[]
+      WHEN tabela = 'etl_jobs' THEN ARRAY['buffs_api_bloqueia_etl:*']
+      WHEN tabela = ANY(rebanho) THEN ARRAY['buffs_api_escopo_rebanho:*']
+      WHEN tabela = ANY(operacionais) THEN ARRAY['buffs_api_escopo_propriedade:*']
+      WHEN tabela = 'endereco' THEN ARRAY['buffs_api_cria_endereco:a','buffs_api_edita_endereco:w','buffs_api_le_endereco:r']
+      WHEN tabela = 'organizacao' THEN ARRAY['buffs_api_le_organizacao:r']
+      WHEN tabela = 'propriedade' THEN ARRAY['buffs_api_cria_propriedade:a','buffs_api_edita_propriedade:w','buffs_api_le_propriedade:r']
+      WHEN tabela = 'usuario' THEN ARRAY['buffs_api_cria_perfil_funcionario:a','buffs_api_edita_perfil:w','buffs_api_le_perfil:r']
+      WHEN tabela = 'usuarioorganizacao' THEN ARRAY['buffs_api_cria_vinculo_org:a','buffs_api_le_vinculo_org:r','buffs_api_revoga_vinculo_org:d','buffs_api_trava_vinculo_org:w']
+      WHEN tabela = 'usuariopropriedade' THEN ARRAY['buffs_api_cria_vinculo_propriedade:a','buffs_api_edita_vinculo_propriedade:w','buffs_api_le_vinculo_propriedade:r','buffs_api_revoga_vinculo_propriedade:d']
+    END;
+    SELECT COALESCE(array_agg(polname || ':' || polcmd::text ORDER BY polname), ARRAY[]::text[])
+      INTO politicas_atuais FROM pg_policy WHERE polrelid = relacao AND NOT polpermissive;
+    IF politicas_atuais IS DISTINCT FROM politicas_esperadas OR EXISTS (
+      SELECT FROM pg_policy WHERE polrelid = relacao AND polroles IS DISTINCT FROM ARRAY[papel_api]
+    ) OR (
+      SELECT count(*) FROM pg_policy
+      WHERE polrelid = relacao AND polpermissive AND polname = 'buffs_api_operacao' AND polcmd = '*'
+    ) <> (CASE WHEN tabela = 'etl_jobs' THEN 0 ELSE 1 END) OR EXISTS (
+      SELECT FROM pg_policy WHERE polrelid = relacao AND polpermissive
+        AND (tabela = 'etl_jobs' OR polname <> 'buffs_api_operacao')
+    ) THEN
+      RAISE EXCEPTION 'Políticas fora da configuração esperada em public.%.', tabela;
+    END IF;
+  END LOOP;
+
+  SELECT array_agg(proname::text ORDER BY proname) INTO rotinas_atuais
+  FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosecdef;
+  IF rotinas_atuais IS DISTINCT FROM rotinas_esperadas THEN
+    RAISE EXCEPTION 'Inventário de funções privilegiadas divergente: %.', rotinas_atuais;
+  END IF;
+  FOR rotina IN SELECT oid, proname, proowner, proconfig, proacl FROM pg_proc
+    WHERE pronamespace = 'public'::regnamespace AND prosecdef
+  LOOP
+    IF rotina.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog']
+      OR pg_has_role(login_api, rotina.proowner, 'SET') OR pg_has_role(login_api, rotina.proowner, 'USAGE')
+      OR EXISTS (SELECT FROM aclexplode(coalesce(rotina.proacl, acldefault('f', rotina.proowner))) acl WHERE acl.grantee = 0)
+      OR NOT has_function_privilege(login_api, rotina.oid, 'EXECUTE') THEN
+      RAISE EXCEPTION 'Função privilegiada com configuração inesperada: %.', rotina.oid::regprocedure;
+    END IF;
+    FOR papel IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','authenticator','service_role') LOOP
+      IF has_function_privilege(papel, rotina.oid, 'EXECUTE') THEN
+        RAISE EXCEPTION 'Papel % pode executar a função privilegiada %.', papel, rotina.oid::regprocedure;
+      END IF;
+    END LOOP;
+  END LOOP;
+END
+$$;
+
+SET LOCAL ROLE :"login_api";
+DO $$
+DECLARE
+  tabela record;
+  total bigint;
+BEGIN
+  FOR tabela IN SELECT c.oid, c.relname FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p') LOOP
+    IF NOT row_security_active(tabela.oid) THEN
+      RAISE EXCEPTION 'RLS inativo para o login em public.%.', tabela.relname;
+    END IF;
+    IF tabela.relname NOT IN ('etl_jobs','raca') THEN
+      EXECUTE format('SELECT count(*) FROM public.%I', tabela.relname) INTO total;
+      IF total <> 0 THEN
+        RAISE EXCEPTION 'public.% expôs % linhas sem contexto.', tabela.relname, total;
+      END IF;
+    END IF;
+  END LOOP;
+END
+$$;
+
+SELECT c.relname AS tabela,
+  CASE c.relname WHEN 'raca' THEN 'catálogo global' WHEN 'etl_jobs' THEN 'bloqueado' ELSE 'escopo autorizado' END AS escopo,
+  row_security_active(c.oid) AS rls_ativo,
+  has_table_privilege(current_user, c.oid, 'SELECT') AS leitura,
+  has_table_privilege(current_user, c.oid, 'INSERT') AS insercao,
+  CASE WHEN has_table_privilege(current_user, c.oid, 'UPDATE') THEN 'tabela'
+       WHEN has_any_column_privilege(current_user, c.oid, 'UPDATE') THEN 'colunas'
+       ELSE 'bloqueada' END AS atualizacao,
+  has_table_privilege(current_user, c.oid, 'DELETE') AS exclusao_fisica
+FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind IN ('r','p')
+ORDER BY 1;
+ROLLBACK;
