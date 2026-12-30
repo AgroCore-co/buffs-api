@@ -768,9 +768,15 @@ export const conviteorganizacao = pgTable('conviteorganizacao', {
   criadoEm: timestamp('criado_em', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
   expiraEm: timestamp('expira_em', { withTimezone: true, mode: 'string' }).default(sql`now() + interval '7 days'`).notNull(),
   aceitoEm: timestamp('aceito_em', { withTimezone: true, mode: 'string' }),
+  canceladoEm: timestamp('cancelado_em', { withTimezone: true, mode: 'string' }),
+  canceladoPor: uuid('cancelado_por').references(() => usuario.idUsuario),
 }, (t) => [
   unique('uq_convite_organizacao').on(t.idConvite, t.idOrganizacao),
-  uniqueIndex('ux_convite_organizacao_pendente').on(t.idUsuario, t.idOrganizacao).where(sql`${t.aceitoEm} IS NULL`),
+  uniqueIndex('ux_convite_organizacao_pendente').on(t.idUsuario, t.idOrganizacao)
+    .where(sql`${t.aceitoEm} IS NULL AND ${t.canceladoEm} IS NULL`),
+  index('idx_convite_organizacao_emissao').on(t.idOrganizacao, t.criadoEm.desc(), t.idConvite),
+  check('ck_convite_cancelamento', sql`(${t.canceladoEm} IS NULL) = (${t.canceladoPor} IS NULL)`),
+  check('ck_convite_encerramento', sql`${t.aceitoEm} IS NULL OR ${t.canceladoEm} IS NULL`),
 ]);
 
 export const propriedade = pgTable(

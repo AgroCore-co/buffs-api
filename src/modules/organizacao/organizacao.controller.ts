@@ -69,6 +69,21 @@ export class OrganizacaoController {
     return this.organizacoes.listarConvites();
   }
 
+  @Get('convites/emitidos')
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  listarConvitesEmitidos() {
+    this.organizacaoAtual();
+    return this.organizacoes.listarConvitesEmitidos();
+  }
+
+  @Delete('convites/:idConvite')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  cancelarConvite(@Param('idConvite', ParseUUIDPipe) idConvite: string) {
+    this.organizacaoAtual();
+    return this.organizacoes.cancelarConvite(idConvite);
+  }
+
   @Post('convites/:idConvite/aceitar')
   @ForaDoEscopoOrganizacao()
   @HttpCode(200)

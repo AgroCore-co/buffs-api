@@ -18,6 +18,14 @@ A migração `0017_convites-organizacao.sql` cria os convites e seus vínculos p
 
 O destinatário encontra e aceita o convite pela API autenticada, sem depender de envio externo. Execute `npm run test:multitenancy` para validar o fluxo no backend local.
 
+### Administração dos convites emitidos
+
+A migração `0018_administracao-convites-organizacao.sql` mantém a autoria e a data do cancelamento e libera a emissão de outro convite para a mesma conta.
+
+- `GET /organizacoes/convites/emitidos` lista apenas convites da organização selecionada e exige seu papel de administrador. A resposta inclui o destinatário, os estados `PENDENTE`, `ACEITO`, `CANCELADO` e `EXPIRADO` e os cargos por propriedade. A listagem do destinatário continua exibindo apenas convites pendentes e válidos.
+- `DELETE /organizacoes/convites/:idConvite` cancela um convite pendente e retorna HTTP 204. O convite permanece no histórico administrativo, desaparece da listagem do destinatário e seu aceite passa a retornar HTTP 409. Emita um novo convite pelo mesmo `POST /organizacoes/convites`, com as propriedades e os cargos corrigidos. Um convite expirado pode ser substituído pelo fluxo de emissão existente.
+- Aceite e cancelamento disputam a mesma linha no PostgreSQL. Se o cancelamento vencer, nenhum vínculo é criado. Se o aceite vencer, o cancelamento retorna HTTP 409 e o desligamento do membro continua pelo endpoint de revogação.
+
 ## Migração 0008
 
 Aplique `drizzle/0008_organizacoes-e-vinculos.sql` com o papel de migrações, após a `0007`. Inicie localmente a versão do backend que grava os vínculos obrigatórios. Cada dono recebe uma organização para suas fazendas e os cargos locais existentes são preservados. Fazendas sem dono são agrupadas individualmente, com os vínculos legados que já existiam.

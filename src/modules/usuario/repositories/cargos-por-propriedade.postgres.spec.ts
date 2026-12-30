@@ -219,6 +219,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoJobs);
     const migracaoConvites = readFileSync('drizzle/0017_convites-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoConvites);
+    const migracaoAdministracaoConvites = readFileSync('drizzle/0018_administracao-convites-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoAdministracaoConvites);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1037,6 +1039,111 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .expect(({ body }) => expect(body).toEqual([
           expect.objectContaining({ idAlerta: alertaLocalA, deletedAt: expect.any(String) }),
         ]));
+    } finally {
+      await app.close();
+    }
+  }, 20000);
+
+  it('isola o histórico de convites e serializa cancelamento e aceite nos dois sentidos', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const tokenA = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
+      const tokenB = 'Bearer ' + sign({ sub: 'auth-dono-b' }, segredo);
+      const gerenteToken = 'Bearer ' + sign({ sub: 'auth-gerente' }, segredo);
+      const caminho = '/organizacoes/convites';
+      const emitir = async (cargo: Cargo) => {
+        const { body } = await api.post(caminho).set('Authorization', tokenA).set('X-Organizacao-Id', orgA)
+          .send({ idUsuario: donoB, propriedades: [{ idPropriedade: fazendaA, cargo }] }).expect(201);
+        return body.idConvite as string;
+      };
+      const cancelar = (id: string, token = tokenA, org = orgA) =>
+        api.delete(`${caminho}/${id}`).set('Authorization', token).set('X-Organizacao-Id', org);
+      const aceitar = (id: string) => api.post(`${caminho}/${id}/aceitar`).set('Authorization', tokenB);
+      const listarEmitidos = (token = tokenA, org = orgA) =>
+        api.get(caminho + '/emitidos').set('Authorization', token).set('X-Organizacao-Id', org);
+      const listarRecebidos = () => api.get(caminho).set('Authorization', tokenB);
+
+      const aguardarBloqueio = async (funcao: string) => {
+        for (let tentativa = 0; tentativa < 100; tentativa++) {
+          const { rows: [atividade] } = await pool.query(`
+            SELECT count(*)::int AS total FROM pg_stat_activity
+            WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE $2
+          `, [loginApi, '%' + funcao + '%']);
+          if (atividade.total === 1) return true;
+          await esperar(20);
+        }
+        return false;
+      };
+      const disputar = async (id: string, aceitarPrimeiro: boolean) => {
+        const cliente = await pool.connect();
+        const requisicoes: Array<Promise<request.Response>> = [];
+        let emEspera: boolean[] = [];
+        try {
+          await cliente.query('BEGIN');
+          await cliente.query('SELECT 1 FROM conviteorganizacao WHERE id_convite = $1 FOR UPDATE', [id]);
+          requisicoes.push(Promise.resolve(aceitarPrimeiro ? aceitar(id) : cancelar(id)));
+          const primeira = await aguardarBloqueio(aceitarPrimeiro ? 'buffs_aceitar_convite' : 'buffs_cancelar_convite');
+          requisicoes.push(Promise.resolve(aceitarPrimeiro ? cancelar(id) : aceitar(id)));
+          const segunda = await aguardarBloqueio(aceitarPrimeiro ? 'buffs_cancelar_convite' : 'buffs_aceitar_convite');
+          emEspera = [primeira, segunda];
+        } finally {
+          try {
+            await cliente.query('ROLLBACK');
+          } finally {
+            cliente.release();
+          }
+        }
+        const respostas = await Promise.all(requisicoes);
+        expect(emEspera).toEqual([true, true]);
+        return respostas.map(resposta => resposta.status);
+      };
+
+      const vencido = await emitir(Cargo.FUNCIONARIO);
+      await pool.query("UPDATE conviteorganizacao SET expira_em = now() - interval '1 second' WHERE id_convite = $1", [vencido]);
+      await listarEmitidos().expect(200).expect(({ body }) =>
+        expect(body).toContainEqual(expect.objectContaining({ idConvite: vencido, estado: 'EXPIRADO' })));
+      await cancelar(vencido).expect(410);
+      const primeiro = await emitir(Cargo.FUNCIONARIO);
+
+      await listarEmitidos(tokenB, orgB).expect(200).expect([]);
+      await listarEmitidos(tokenA, orgB).expect(403);
+      await listarEmitidos(gerenteToken).expect(403);
+      await cancelar(primeiro, tokenB, orgB).expect(404);
+      await cancelar(primeiro, gerenteToken).expect(403);
+      await listarEmitidos().expect(200).expect(({ body }) => expect(body).toEqual([
+        expect.objectContaining({
+          idConvite: primeiro, idUsuario: donoB, estado: 'PENDENTE',
+          propriedades: [expect.objectContaining({ idPropriedade: fazendaA, cargo: Cargo.FUNCIONARIO })],
+        }),
+      ]));
+      expect(await disputar(primeiro, false)).toEqual([204, 409]);
+      await listarRecebidos().expect(200).expect([]);
+      await api.get('/propriedades/' + fazendaA).set('Authorization', tokenB).set('X-Organizacao-Id', orgA).expect(403);
+
+      const segundo = await emitir(Cargo.VETERINARIO);
+      expect(segundo).not.toBe(primeiro);
+      await aceitar(primeiro).expect(409);
+      await listarRecebidos().expect(200).expect(({ body }) => expect(body).toEqual([
+        expect.objectContaining({ idConvite: segundo }),
+      ]));
+      expect(await disputar(segundo, true)).toEqual([200, 409]);
+      await listarEmitidos().expect(200).expect(({ body }) => expect(body).toEqual([
+        expect.objectContaining({ idConvite: segundo, estado: 'ACEITO', canceladoEm: null }),
+        expect.objectContaining({ idConvite: primeiro, estado: 'CANCELADO', canceladoPor: donoA, aceitoEm: null }),
+      ]));
+      expect((await pool.query(
+        'SELECT id_propriedade, cargo FROM usuariopropriedade WHERE id_organizacao = $1 AND id_usuario = $2', [orgA, donoB],
+      )).rows).toEqual([{ id_propriedade: fazendaA, cargo: Cargo.VETERINARIO }]);
+      await api.get('/propriedades/' + fazendaB).set('Authorization', tokenB).set('X-Organizacao-Id', orgB).expect(200);
+      await api.delete('/organizacoes/membros/' + donoB).set('Authorization', tokenA).set('X-Organizacao-Id', orgA).expect(204);
     } finally {
       await app.close();
     }

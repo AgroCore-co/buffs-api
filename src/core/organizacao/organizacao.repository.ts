@@ -7,6 +7,16 @@ import type { CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type PropriedadeConvidada = { idPropriedade: string; cargo: CargoFuncionario };
 type ConviteEmitido = { idConvite: string; idOrganizacao: string; expiraEm: string };
+type ConviteAdministrado = ConviteEmitido & {
+  idUsuario: string;
+  criadoPor: string;
+  criadoEm: string;
+  aceitoEm: string | null;
+  canceladoEm: string | null;
+  canceladoPor: string | null;
+  estado: 'PENDENTE' | 'ACEITO' | 'EXPIRADO' | 'CANCELADO';
+  propriedades: Array<PropriedadeConvidada & { nome: string }>;
+};
 
 export async function criarOrganizacaoComAdministrador(tx: Transacao, nome: string): Promise<string> {
   const { rows: [nova] } = await tx.execute<{ id: string }>(sql`SELECT buffs_criar_organizacao(${nome}::varchar) AS id`);
@@ -71,13 +81,35 @@ export class OrganizacaoRepository {
     }
   }
 
+  async listarConvitesEmitidos() {
+    try {
+      const { rows } = await this.database.db.execute<ConviteAdministrado>(sql`
+        SELECT id_convite AS "idConvite", id_organizacao AS "idOrganizacao", id_usuario AS "idUsuario",
+          criado_por AS "criadoPor", criado_em AS "criadoEm", expira_em AS "expiraEm", aceito_em AS "aceitoEm",
+          cancelado_em AS "canceladoEm", cancelado_por AS "canceladoPor", estado, propriedades
+        FROM buffs_listar_convites_emitidos()
+      `);
+      return rows;
+    } catch (erro) {
+      this.tratarErroConvite(erro);
+    }
+  }
+
+  async cancelarConvite(idConvite: string): Promise<void> {
+    try {
+      await this.database.db.execute(sql`SELECT buffs_cancelar_convite(${idConvite}::uuid)`);
+    } catch (erro) {
+      this.tratarErroConvite(erro);
+    }
+  }
+
   private tratarErroConvite(erro: unknown): never {
     const falha = erro as { cause?: { code?: string }; code?: string } | null;
     switch (falha?.cause?.code ?? falha?.code) {
       case '22023': throw new BadRequestException('Destinatário, propriedades ou cargos inválidos.');
       case '42501': throw new ForbiddenException('Sem permissão para este convite ou para as propriedades informadas.');
       case 'P0002': throw new NotFoundException('Conta ou convite não encontrado.');
-      case 'P0409': throw new ConflictException('Convite já utilizado ou conta com vínculo ou convite pendente.');
+      case 'P0409': throw new ConflictException('O convite já foi encerrado ou a conta já tem vínculo ou convite pendente.');
       case 'P0410': throw new GoneException('Convite expirado.');
       default: throw erro;
     }
