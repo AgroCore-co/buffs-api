@@ -26,6 +26,8 @@ import { UsuarioPropriedadeRepositoryDrizzle } from './usuario-propriedade.repos
 const url = process.env.BUFFS_TEST_DATABASE_URL;
 (url ? describe : describe.skip)('Cargos e desligamento por propriedade com PostgreSQL', () => {
   const namespace = 'teste_cargos_' + randomUUID().replace(/-/g, '');
+  const loginApi = 'login_' + namespace;
+  const senhaApi = randomUUID().replace(/-/g, '');
   const donoA = randomUUID(), donoB = randomUUID(), gerente = randomUUID(), funcionario = randomUUID();
   const fazendaA = randomUUID(), fazendaB = randomUUID(), removida = randomUUID(), fazendaRollback = randomUUID();
   let admin: Pool;
@@ -55,6 +57,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'authenticated') THEN CREATE ROLE authenticated; END IF;
       END $$;
     `);
+    await admin.query(`CREATE ROLE "${loginApi}" LOGIN INHERIT PASSWORD '${senhaApi}'; GRANT buffs_api TO "${loginApi}"`);
     await admin.query('CREATE SCHEMA "' + namespace + '"');
     pool = new Pool({ connectionString: url, options: '-c search_path=' + namespace });
     await pool.query(`
@@ -207,7 +210,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
     await pool.query("INSERT INTO raca (id_raca,nome) VALUES ($1,'Murrah')", [racaGlobal]);
     urlApi = new URL(url!);
-    urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
+    urlApi.username = loginApi;
+    urlApi.password = senhaApi;
+    urlApi.searchParams.set('options', '-c search_path=' + namespace);
     const db = { db: drizzle(pool, { schema }) } as any;
     organizacoes = new OrganizacaoRepository(db);
     escopo = new EscopoOrganizacaoService(organizacoes);
@@ -222,6 +227,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     if (admin) {
       try {
         await admin.query('DROP SCHEMA IF EXISTS "' + namespace + '" CASCADE');
+        await admin.query('DROP ROLE IF EXISTS "' + loginApi + '"');
       } finally {
         await admin.end();
       }
@@ -761,5 +767,114 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     expect(await escopo.resolver(funcionario, undefined)).toEqual({ idUsuario: funcionario, idOrganizacao: orgB });
     expect(await auth.getUserPropriedades(funcionario)).toEqual([fazendaB]);
   });
+
+  it('isola o ciclo completo entre duas organizações pelo login restrito da API', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const senha = 'senha-local-da-fase-dois';
+    const identidades = new Map<string, { id: string; email: string; identities: object[] }>();
+    const supabase = {
+      createAuthClient: () => ({
+        auth: {
+          signUp: async ({ email }: { email: string }) => {
+            const user = { id: randomUUID(), email, identities: [{}] };
+            identidades.set(email, user);
+            return { data: { user, session: null }, error: null };
+          },
+          signInWithPassword: async ({ email, password }: { email: string; password: string }) => {
+            const user = identidades.get(email);
+            if (!user || password !== senha) return { data: null, error: { message: 'Credenciais inválidas' } };
+            const accessToken = sign({ sub: user.id }, segredo, { expiresIn: '15m' });
+            return { data: { user, session: { access_token: accessToken } }, error: null };
+          },
+        },
+      }),
+    };
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue(supabase)
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const db = app.get(DatabaseService);
+      const { rows: [papel] } = await db.db.execute(sql`
+        SELECT current_user AS login, session_user AS sessao, row_security_active('alertas') AS rls
+      `);
+      expect(papel).toEqual({ login: loginApi, sessao: loginApi, rls: true });
+
+      const api = request(app.getHttpServer());
+      const entrar = async (email: string) => {
+        const { body } = await api.post('/auth/signin').send({ email, password: senha }).expect(201);
+        return 'Bearer ' + body.access_token;
+      };
+      const cadastrarFazenda = async (nome: string, cnpj: string) => {
+        const email = `fase2-${nome.toLowerCase()}@teste.example`;
+        await api.post('/auth/signup-proprietario').send({ email, nome, password: senha }).expect(201);
+        const token = await entrar(email);
+        const { body: endereco } = await api.post('/enderecos').set('Authorization', token)
+          .send({ pais: 'Brasil', estado: 'PA', cidade: 'Belém' }).expect(201);
+        const { body: fazenda } = await api.post('/propriedades').set('Authorization', token)
+          .send({ nome, cnpj, idEndereco: endereco.idEndereco }).expect(201);
+        return { token, propriedade: fazenda.idPropriedade as string, organizacao: fazenda.idOrganizacao as string };
+      };
+      const a = await cadastrarFazenda('Fazenda-A', '10.000.001/0001-01');
+      const b = await cadastrarFazenda('Fazenda-B', '10.000.002/0001-01');
+      expect(a.organizacao).not.toBe(b.organizacao);
+
+      const dadosAlerta = { nicho: 'MANEJO', data_alerta: '2026-01-01', motivo: 'Inspeção da fazenda' };
+      const criarAlerta = async (destino: typeof a) => {
+        const { body } = await api.post('/alertas').set('Authorization', destino.token)
+          .send({ ...dadosAlerta, id_propriedade: destino.propriedade }).expect(201);
+        return body.idAlerta as string;
+      };
+      const alertaLocalA = await criarAlerta(a);
+      const alertaLocalB = await criarAlerta(b);
+
+      await api.get('/propriedades').set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao).expect(403);
+      await api.get('/alertas/' + alertaLocalB).set('Authorization', a.token).expect(404);
+      await api.post('/alertas').set('Authorization', a.token)
+        .send({ ...dadosAlerta, id_propriedade: b.propriedade }).expect(404);
+      await api.patch('/alertas/' + alertaLocalB + '/visto?status=true').set('Authorization', a.token).expect(404);
+      await api.delete('/alertas/' + alertaLocalB).set('Authorization', a.token).expect(404);
+      await api.get('/alertas/' + alertaLocalB).set('Authorization', b.token).expect(200)
+        .expect(({ body }) => expect(body.visto).toBe(false));
+
+      const email = 'fase2-equipe@teste.example';
+      const { body: cadastro } = await api.post('/auth/signup-funcionario').set('Authorization', a.token)
+        .send({ email, password: senha, nome: 'Equipe de teste', cargo: Cargo.FUNCIONARIO, idPropriedade: a.propriedade })
+        .expect(201);
+      const membro = cadastro.user.idUsuario;
+      const tokenMembro = await entrar(email);
+
+      // O cadastro inicial é pela API. O segundo vínculo prepara a conta de teste multi-organização.
+      await pool.query("INSERT INTO usuarioorganizacao (id_usuario,id_organizacao,cargo) VALUES ($1,$2,'MEMBRO')",
+        [membro, b.organizacao]);
+      await pool.query("INSERT INTO usuariopropriedade (id_usuario,id_propriedade,id_organizacao,cargo) VALUES ($1,$2,$3,'FUNCIONARIO')",
+        [membro, b.propriedade, b.organizacao]);
+      const sync = '/sync/alertas';
+      await api.get(sync).query({ propriedadeId: a.propriedade }).set('Authorization', tokenMembro).expect(400);
+      await Promise.all([
+        api.get(sync).query({ propriedadeId: a.propriedade }).set('Authorization', tokenMembro).set('X-Organizacao-Id', a.organizacao)
+          .expect(200).expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idAlerta: alertaLocalA })])),
+        api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro).set('X-Organizacao-Id', b.organizacao)
+          .expect(200).expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idAlerta: alertaLocalB })])),
+      ]);
+      await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', a.organizacao).expect(404);
+
+      await api.delete('/organizacoes/membros/' + membro).set('Authorization', a.token).expect(204);
+      await api.get(sync).query({ propriedadeId: a.propriedade }).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', a.organizacao).expect(403);
+      await api.delete('/alertas/' + alertaLocalB).set('Authorization', b.token).expect(204);
+      await api.get(sync).query({ propriedadeId: b.propriedade, updated_at: '2000-01-01T00:00:00.000Z' })
+        .set('Authorization', tokenMembro).expect(200)
+        .expect(({ body }) => expect(body).toEqual([
+          expect.objectContaining({ idAlerta: alertaLocalB, deletedAt: expect.any(String) }),
+        ]));
+    } finally {
+      await app.close();
+    }
+  }, 20000);
 
 });

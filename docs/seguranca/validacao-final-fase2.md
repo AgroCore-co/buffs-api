@@ -1,0 +1,30 @@
+# Validação final da fase 2
+
+A auditoria rodou em PostgreSQL 17 descartável, com as migrações de autorização e isolamento de `0004` a `0014`. O cenário HTTP usou o backend NestJS, um login PostgreSQL próprio com herança de `buffs_api` e Supabase Auth simulado. A validação se limita ao backend e ao banco locais.
+
+## RLS e permissões efetivas
+
+As 25 tabelas do cenário tinham RLS ativo para o login da API. São 23 tabelas com acesso condicionado ao escopo, um catálogo global e uma tabela legada bloqueada.
+
+| Escopo | Tabelas | Permissões verificadas |
+| --- | --- | --- |
+| Rebanho e manejo | `bufalo`, `grupo`, `lote`, `movlote` | Leitura, inserção e atualização no escopo |
+| Reprodução e saúde | `dadosreproducao`, `materialgenetico`, `dadossanitarios`, `medicacoes`, `dadoszootecnicos` | Leitura, inserção e atualização no escopo. A zootecnia deriva o escopo do animal |
+| Leite e alimentação | `ciclolactacao`, `dadoslactacao`, `estoqueleite`, `coleta`, `industria`, `alimentacaodef`, `alimregistro` | Leitura, inserção e atualização no escopo |
+| Alertas | `alertas` | Leitura e gravação na propriedade autorizada, inclusive nos jobs |
+| Cadastro | `propriedade`, `endereco`, `usuario` | Leitura e inserção autorizadas. Atualização limitada às colunas previstas |
+| Organizações | `organizacao`, `usuarioorganizacao`, `usuariopropriedade` | Leitura de organizações e criação por função reservada. Exclusão física limitada aos vínculos autorizados. O `UPDATE` de `usuarioorganizacao` permite locks e a política bloqueia gravações |
+| Catálogo global | `raca` | Leitura e manutenção do catálogo pelo papel da API. Nas rotas, o catálogo requer autenticação e dispensa seleção de organização |
+| ETL legado | `etl_jobs` | Ausência de privilégios de tabela e coluna. A política restritiva continua negando acesso após concessão simulada |
+
+O login da API se conecta sem `BYPASSRLS`, sem acesso a papéis administrativos, sem propriedade das tabelas e sem permissão para conceder privilégios sobre elas. `PUBLIC`, `anon`, `authenticated` e `authenticator` ficaram sem privilégios efetivos nas tabelas auditadas. As 14 funções `SECURITY DEFINER` têm caminho de busca fixo e execução restrita ao papel da API entre os papéis de execução avaliados. As contas administrativas de migração e o papel privilegiado do Supabase permanecem fora do runtime da API.
+
+A auditoria verifica o inventário, os comandos das políticas, os privilégios efetivos por tabela e coluna e o comportamento do login sem contexto. Os cenários SQL confirmam a rejeição de uma permissão de coluna herdada e de uma política restritiva ausente.
+
+## Fluxo pela API
+
+O teste cria duas contas proprietárias, dois endereços e duas propriedades em organizações distintas. Confirma que uma conta não consulta, cria, altera nem exclui alertas da outra. Um funcionário de teste com vínculo nos dois lados alterna a organização em requisições concorrentes e recebe apenas os registros do escopo escolhido. A revogação bloqueia o acesso na requisição seguinte, com o mesmo token, e preserva o outro vínculo. A sincronização entrega o marcador de exclusão somente no escopo autorizado.
+
+O segundo vínculo do funcionário é preparado no banco de teste para exercitar uma conta com dois escopos. O cadastro inicial, a autenticação no backend, as operações de negócio e a revogação são exercitados via HTTP.
+
+Execute `bash test/seguranca/integridade-e-papel-api-postgres.sh` para reproduzir as regressões SQL. Com `BUFFS_TEST_DATABASE_URL` apontando para um PostgreSQL local descartável, execute `npm test -- --runInBand` para reproduzir a suíte do backend.
