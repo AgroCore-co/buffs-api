@@ -1,14 +1,45 @@
 #!/usr/bin/env bash
 set -euo pipefail
 root="$(cd "$(dirname "$0")/../.." && pwd)"
-container="buffs-integridade-$$"
-cleanup() { docker stop "$container" >/dev/null 2>&1 || true; }
+modo="${1:-}"
+if [[ $# -gt 1 || ( -n "$modo" && "$modo" != --com-api ) ]]; then
+  echo 'Uso: bash test/seguranca/integridade-e-papel-api-postgres.sh [--com-api]' >&2
+  exit 2
+fi
+
+opcoes_docker=(-e POSTGRES_HOST_AUTH_METHOD=trust)
+senha_postgres=''
+if [[ "$modo" == --com-api ]]; then
+  senha_postgres="$(node -p "require('node:crypto').randomBytes(24).toString('hex')")"
+  opcoes_docker=(-e POSTGRES_PASSWORD --publish 127.0.0.1::5432)
+fi
+
+container=''
+cleanup() {
+  if [[ -n "$container" ]]; then
+    docker stop "$container" >/dev/null
+  fi
+}
 trap cleanup EXIT
-docker run --rm --detach --name "$container" -e POSTGRES_HOST_AUTH_METHOD=trust postgres:17-alpine >/dev/null
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+echo 'Iniciando PostgreSQL 17 descartável.'
+container="$(POSTGRES_PASSWORD="$senha_postgres" docker run --rm --detach \
+  --name "buffs-integridade-$$" "${opcoes_docker[@]}" postgres:17-alpine)"
+pronto=false
 for _ in $(seq 1 30); do
-  if docker exec "$container" pg_isready -U postgres >/dev/null 2>&1; then break; fi
+  if docker exec "$container" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then
+    pronto=true
+    break
+  fi
   sleep 1
 done
+if [[ "$pronto" == false ]]; then
+  echo 'O PostgreSQL descartável não aceitou conexões dentro do prazo.' >&2
+  docker logs "$container" >&2
+  exit 1
+fi
 psql=(docker exec -i "$container" psql -X -v ON_ERROR_STOP=1 -U postgres)
 
 "${psql[@]}" <<'SQL'
@@ -33,18 +64,21 @@ CREATE TABLE bufalo (
 );
 CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid, id_bufalo_origem uuid);
 CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid);
-CREATE TABLE alertas (id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid);
+CREATE TABLE alertas (id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid, prioridade varchar(20) NOT NULL);
 CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid);
 CREATE TABLE movlote (id_movimento uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
 CREATE TABLE dadoslactacao (id_lact uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_ciclo_lactacao uuid);
-CREATE TABLE dadosreproducao (id_reproducao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_bufalo uuid, id_semen uuid, id_ovulo uuid);
+CREATE TABLE dadosreproducao (
+  id_reproducao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_bufalo uuid,
+  id_semen uuid, id_ovulo uuid, status varchar(20), deleted_at timestamptz
+);
 CREATE TABLE dadossanitarios (id_sanit uuid PRIMARY KEY, id_bufalo uuid, id_medicao uuid);
 CREATE TABLE alimregistro (id_registro uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_aliment_def uuid);
 CREATE TABLE estoqueleite (id_estoque uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE dadoszootecnicos (id_zootec uuid PRIMARY KEY, id_bufalo uuid REFERENCES bufalo);
 CREATE TABLE endereco (
   id_endereco uuid PRIMARY KEY, pais varchar, estado varchar, cidade varchar, bairro varchar, rua varchar,
-  cep varchar, numero varchar, ponto_referencia varchar, deleted_at timestamptz
+  cep varchar, numero varchar, ponto_referencia varchar
 );
 CREATE TABLE raca (id_raca uuid PRIMARY KEY);
 CREATE TABLE usuario (id_usuario uuid PRIMARY KEY, cargo varchar, id_endereco uuid);
@@ -65,6 +99,9 @@ INSERT INTO ciclolactacao VALUES
   ('e0000000-0000-4000-8000-000000000001','00000000-0000-4000-8000-000000000001','b0000000-0000-4000-8000-000000000001');
 SQL
 
+for migracao in "$root"/drizzle/000[0-3]_*.sql; do
+  "${psql[@]}" < "$migracao"
+done
 "${psql[@]}" < "$root/drizzle/0004_cargos-por-propriedade.sql"
 "${psql[@]}" < "$root/drizzle/0005_integridade-vinculos-propriedade.sql"
 
@@ -114,7 +151,7 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   BEGIN
-    INSERT INTO alertas VALUES (gen_random_uuid(),null,animal_a);
+    INSERT INTO alertas (id_alerta,id_propriedade,animal_id) VALUES (gen_random_uuid(),null,animal_a);
     RAISE EXCEPTION 'Alerta sem propriedade aceito';
   EXCEPTION WHEN check_violation THEN NULL;
   END;
@@ -852,3 +889,18 @@ DO $$ BEGIN
 END $$;
 SQL
 echo 'Regressões de saneamento e preservação dos registros aprovadas.'
+
+if [[ "$modo" == --com-api ]]; then
+  endereco_postgres="$(docker port "$container" 5432/tcp)"
+  if [[ ! "$endereco_postgres" =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+    echo 'O PostgreSQL descartável precisa estar disponível em uma porta local.' >&2
+    exit 1
+  fi
+  "${psql[@]}" -c 'CREATE DATABASE isolamento_api'
+  echo 'Executando os testes de isolamento com o login restrito da API.'
+  cd "$root"
+  BUFFS_TEST_DATABASE_URL="postgresql://postgres:${senha_postgres}@${endereco_postgres}/isolamento_api" \
+    npm test -- --runInBand --runTestsByPath \
+    src/modules/usuario/repositories/cargos-por-propriedade.postgres.spec.ts
+  echo 'Validação local de multitenancy aprovada.'
+fi

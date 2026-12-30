@@ -27,4 +27,14 @@ O teste cria duas contas proprietárias, dois endereços e duas propriedades em 
 
 O segundo vínculo do funcionário é preparado no banco de teste para exercitar uma conta com dois escopos. O cadastro inicial, a autenticação no backend, as operações de negócio e a revogação são exercitados via HTTP.
 
-Execute `bash test/seguranca/integridade-e-papel-api-postgres.sh` para reproduzir as regressões SQL. Com `BUFFS_TEST_DATABASE_URL` apontando para um PostgreSQL local descartável, execute `npm test -- --runInBand` para reproduzir a suíte do backend.
+## Executar localmente
+
+Com o Docker local em execução e as dependências do backend instaladas (`npm ci`), execute o comando na raiz do backend.
+
+```sh
+npm run test:multitenancy
+```
+
+O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0014` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
+
+Para rodar somente a auditoria e as regressões SQL, use `bash test/seguranca/integridade-e-papel-api-postgres.sh`.
