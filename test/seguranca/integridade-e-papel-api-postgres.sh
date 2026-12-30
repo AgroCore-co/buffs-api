@@ -60,11 +60,15 @@ CREATE TABLE medicacoes (id_medicacao uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE alimentacaodef (id_aliment_def uuid PRIMARY KEY, id_propriedade uuid);
 CREATE TABLE bufalo (
   id_bufalo uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_pai uuid, id_mae uuid,
-  id_pai_semen uuid, id_mae_ovulo uuid, brinco text, deleted_at timestamptz
+  id_pai_semen uuid, id_mae_ovulo uuid, brinco text, deleted_at timestamptz,
+  status boolean, dt_nascimento timestamptz, created_at timestamptz, updated_at timestamptz
 );
 CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid, id_bufalo_origem uuid);
 CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid);
-CREATE TABLE alertas (id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid, prioridade varchar(20) NOT NULL);
+CREATE TABLE alertas (
+  id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid,
+  prioridade varchar(20) NOT NULL, updated_at timestamptz, data_alerta timestamptz
+);
 CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid);
 CREATE TABLE movlote (id_movimento uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
 CREATE TABLE dadoslactacao (id_lact uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid, id_ciclo_lactacao uuid);
@@ -846,6 +850,7 @@ CREATE POLICY buffs_api_escopo_propriedade ON public.alertas AS RESTRICTIVE TO b
 USING (public.buffs_acesso_propriedade(id_propriedade))
 WITH CHECK (public.buffs_acesso_propriedade(id_propriedade));
 SQL
+"${psql[@]}" < "$root/drizzle/0015_desempenho-rebanho-sincronizacao.sql"
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" >/dev/null
 echo 'Auditoria final de RLS e permissões aprovada, incluindo os controles negativos.'
 

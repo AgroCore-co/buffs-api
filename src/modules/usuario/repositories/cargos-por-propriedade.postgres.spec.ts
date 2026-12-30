@@ -207,6 +207,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoPropriedades);
     const migracaoPerfis = readFileSync('drizzle/0014_rls-perfis-catalogo-etl.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoPerfis);
+    const migracaoDesempenho = readFileSync('drizzle/0015_desempenho-rebanho-sincronizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoDesempenho);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -441,6 +443,45 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       }
     } finally {
       await app.close();
+    }
+  });
+
+  it('pagina o rebanho da organização ativa e sincroniza exclusões no limite do cursor', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    const [primeiro, segundo, externo, excluido] = Array.from({ length: 4 }, () => randomUUID());
+    try {
+      await app.init();
+      await pool.query(`
+        INSERT INTO bufalo (id_bufalo, id_propriedade, status, dt_nascimento, updated_at, deleted_at) VALUES
+          ($1,$5,true,'2020-01-01','2026-01-01',null), ($2,$6,true,'2021-01-01','2026-01-01',null),
+          ($3,$7,true,'2019-01-01','2026-02-01',null), ($4,$5,true,'2018-01-01','2026-02-01','2026-02-01')
+      `, [primeiro, segundo, externo, excluido, fazendaA, fazendaRollback, fazendaB]);
+      const api = request(app.getHttpServer());
+      const token = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
+      for (const [page, idBufalo] of [[1, primeiro], [2, segundo]] as const) {
+        await api.get('/bufalos').query({ page, limit: 1 }).set('Authorization', token).set('X-Organizacao-Id', orgA)
+          .expect(200).expect(({ body }) => {
+            expect(body.data).toEqual([expect.objectContaining({ idBufalo })]);
+            expect(body.meta).toMatchObject({ page, total: 2 });
+          });
+      }
+      const desde = '2026-02-01T00:00:00.000Z';
+      await api.get('/sync/bufalos').query({ propriedadeId: fazendaA, updated_at: desde })
+        .set('Authorization', token).set('X-Organizacao-Id', orgA)
+        .expect(200).expect(({ body }) => expect(body).toEqual([
+          expect.objectContaining({ idBufalo: excluido, deletedAt: expect.any(String) }),
+        ]));
+      await api.get('/sync/bufalos').query({ propriedadeId: fazendaB, updated_at: desde })
+        .set('Authorization', token).set('X-Organizacao-Id', orgA).expect(404);
+    } finally {
+      await app.close();
+      await pool.query('DELETE FROM bufalo WHERE id_bufalo = ANY ($1::uuid[])', [[primeiro, segundo, externo, excluido]]);
     }
   });
 

@@ -283,9 +283,16 @@ export class BufaloRepositoryDrizzle {
         }
       }
 
-      // Executar query com joins, filtros, ordenação e paginação
+      const filtro = and(...conditions);
+      const variasPropriedades = Array.isArray(filtros.id_propriedade) && filtros.id_propriedade.length > 1;
+      // O índice de listagem ordena cada propriedade. Quando a página combina
+      // propriedades, selecione os IDs antes de carregar os relacionamentos.
+      const pagina = variasPropriedades
+        ? db.select({ id: bufalo.idBufalo }).from(bufalo).where(filtro)
+            .orderBy(...orderByClause).limit(pagination.limit).offset(pagination.offset)
+        : undefined;
       const result = await db.query.bufalo.findMany({
-        where: conditions.length > 0 ? and(...conditions) : undefined,
+        where: pagina ? sql`${bufalo.idBufalo} = ANY (ARRAY(${pagina}))` : filtro,
         with: {
           raca: {
             columns: {
@@ -349,8 +356,8 @@ export class BufaloRepositoryDrizzle {
           },
         },
         orderBy: orderByClause.length > 0 ? orderByClause : undefined,
-        limit: pagination.limit,
-        offset: pagination.offset,
+        limit: pagina ? undefined : pagination.limit,
+        offset: pagina ? undefined : pagination.offset,
       });
 
       return { data: result, error: null };

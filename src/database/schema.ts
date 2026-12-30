@@ -105,6 +105,7 @@ export const alertas = pgTable(
     index('idx_alerta_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
+    index('idx_alertas_sync_propriedade').on(table.idPropriedade, table.updatedAt.desc(), table.dataAlerta.desc()),
     foreignKey({
       columns: [table.animalId],
       foreignColumns: [bufalo.idBufalo],
@@ -470,6 +471,10 @@ export const bufalo = pgTable(
     index('idx_bufalo_mae').using('btree', table.idMae.asc().nullsLast().op('uuid_ops')),
     index('idx_bufalo_pai').using('btree', table.idPai.asc().nullsLast().op('uuid_ops')),
     index('idx_bufalo_propriedade').using('btree', table.idPropriedade.asc().nullsLast().op('uuid_ops')),
+    index('idx_bufalo_sync_propriedade').on(table.idPropriedade, table.updatedAt.desc(), table.createdAt.desc()),
+    index('idx_bufalo_listagem_propriedade')
+      .on(table.idPropriedade, table.status.desc(), table.dtNascimento)
+      .where(sql`${table.deletedAt} IS NULL`),
     index('idx_bufalo_raca').using('btree', table.idRaca.asc().nullsLast().op('uuid_ops')),
     index('idx_bufalo_sexo').using('btree', table.sexo.asc().nullsLast().op('text_ops')),
     index('idx_bufalo_status').using('btree', table.status.asc().nullsLast().op('bool_ops')),
