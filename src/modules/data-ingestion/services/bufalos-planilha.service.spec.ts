@@ -15,7 +15,7 @@ describe('planilha de búfalos', () => {
     sheet.addRow(['Existente', 'B2', 'F']);
     const buffer = Buffer.from(await workbook.xlsx.writeBuffer());
     const db = { db: { query: { bufalo: { findMany: jest.fn().mockResolvedValue([{ brinco: 'B2' }]) } } } };
-    const animais = { create: jest.fn().mockResolvedValue({}) };
+    const animais = { create: jest.fn(), criarLotePlanilha: jest.fn().mockResolvedValue(['A1']) };
     const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
     const auth = { getUserId: jest.fn().mockResolvedValue('u') };
     const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, auth as any);
@@ -24,7 +24,8 @@ describe('planilha de búfalos', () => {
     expect(result.errors.map((e) => e.row)).toEqual([3, 4, 5]);
     expect(result.errors[0]).toMatchObject({ field: 'brinco', value: 'A1', message: expect.stringContaining('2 ocorrências') });
     expect(result.errors[2]).toMatchObject({ field: 'brinco', value: 'B2', message: expect.stringContaining('2 ocorrências') });
-    expect(animais.create).toHaveBeenCalledTimes(1);
+    expect(animais.criarLotePlanilha).toHaveBeenCalledTimes(1);
+    expect(animais.create).not.toHaveBeenCalled();
   });
   it('exporta os dados no formato aceito pela importação', async () => {
     const id = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
@@ -34,7 +35,7 @@ describe('planilha de búfalos', () => {
       .mockResolvedValueOnce([]);
     const consulta = { query: { bufalo: { findMany } } };
     const db = { db: { ...consulta, transaction: async (executar: (tx: typeof consulta) => Promise<void>) => executar(consulta) } };
-    const animais = { create: jest.fn().mockResolvedValue({}) };
+    const animais = { create: jest.fn(), criarLotePlanilha: jest.fn().mockResolvedValue(['B10']) };
     const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
     const auth = { getUserId: jest.fn().mockResolvedValue('u') };
     const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, auth as any);
@@ -44,7 +45,9 @@ describe('planilha de búfalos', () => {
       await service.exportar(id, {}, arquivo);
       const result = await service.importar(id, {}, { buffer: await readFile(arquivo) } as any);
       expect(result.imported).toBe(1);
-      expect(animais.create.mock.calls[0][0]).toMatchObject({ nome: 'Luna', brinco: 'B10', brinco_original: 'B01', sexo: 'F' });
+      expect(animais.criarLotePlanilha).toHaveBeenCalledWith(id, [
+        expect.objectContaining({ nome: 'Luna', brinco: 'B10', brinco_original: 'B01', sexo: 'F' }),
+      ], {});
     } finally {
       await rm(diretorio, { recursive: true, force: true });
     }
@@ -66,7 +69,7 @@ describe('planilha de búfalos', () => {
     const db = {
       db: { query: { bufalo: { findMany: jest.fn().mockResolvedValue([]) }, grupo: { findFirst: jest.fn().mockResolvedValue(undefined) } } },
     };
-    const animais = { create: jest.fn() };
+    const animais = { create: jest.fn(), criarLotePlanilha: jest.fn().mockRejectedValue(new Error('Grupo indisponível')) };
     const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
     const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, { getUserId: jest.fn().mockResolvedValue('u') } as any);
     const result = await service.importar('f47ac10b-58cc-4372-a567-0e02b2c3d479', {}, {
@@ -84,12 +87,14 @@ describe('planilha de búfalos', () => {
     sheet.addRow(['Inválida', 'A1', 'X']);
     sheet.addRow(['Válida', 'A1', 'F']);
     const db = { db: { query: { bufalo: { findMany: jest.fn().mockResolvedValue([]) } } } };
-    const animais = { create: jest.fn().mockResolvedValue({}) };
+    const animais = { create: jest.fn(), criarLotePlanilha: jest.fn().mockResolvedValue(['A1']) };
     const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
     const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, { getUserId: async () => 'usuario' } as any);
     const result = await service.importar('f47ac10b-58cc-4372-a567-0e02b2c3d479', {}, { buffer: Buffer.from(await workbook.xlsx.writeBuffer()) } as any);
     expect(result.imported).toBe(1);
     expect(result.errors.map(erro => erro.row)).toEqual([2]);
-    expect(animais.create).toHaveBeenCalledWith(expect.objectContaining({ nome: 'Válida', brinco: 'A1' }), {});
+    expect(animais.criarLotePlanilha).toHaveBeenCalledWith('f47ac10b-58cc-4372-a567-0e02b2c3d479', [
+      expect.objectContaining({ nome: 'Válida', brinco: 'A1' }),
+    ], {});
   });
 });

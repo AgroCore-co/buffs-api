@@ -505,6 +505,48 @@ export class BufaloRepositoryDrizzle {
     }
   }
 
+  private mapearCriacao(data: any) {
+    return {
+      ...(data.id ? { idBufalo: data.id } : {}),
+      nome: data.nome,
+      brinco: data.brinco,
+      microchip: data.microchip,
+      dtNascimento: data.dt_nascimento,
+      nivelMaturidade: data.nivel_maturidade,
+      sexo: data.sexo,
+      dataBaixa: data.data_baixa,
+      status: data.status,
+      motivoInativo: data.motivo_inativo,
+      idRaca: data.id_raca,
+      idPropriedade: data.id_propriedade,
+      idGrupo: data.id_grupo,
+      origem: data.origem,
+      brincoOriginal: data.brinco_original,
+      registroProv: data.registro_prov,
+      registroDef: data.registro_def,
+      categoria: data.categoria,
+      idPai: data.id_pai,
+      idMae: data.id_mae,
+      idPaiSemen: data.id_pai_semen,
+      idMaeOvulo: data.id_mae_ovulo,
+    };
+  }
+
+  async criarLotePlanilha(idPropriedade: string, dados: any[]): Promise<string[]> {
+    const registros = dados.map(dado => this.mapearCriacao(dado));
+    const grupos = [...new Set(registros.flatMap(({ idGrupo }) => typeof idGrupo === 'string' ? [idGrupo] : []))];
+    return this.databaseService.db.transaction(async tx => {
+      if (grupos.length) {
+        const encontrados = await tx.select({ id: grupo.idGrupo }).from(grupo)
+          .where(and(eq(grupo.idPropriedade, idPropriedade), isNull(grupo.deletedAt), inArray(grupo.idGrupo, grupos)))
+          .orderBy(asc(grupo.idGrupo)).for('share');
+        if (encontrados.length !== grupos.length) throw new BadRequestException('idGrupo não pertence à propriedade.');
+      }
+      const criados = await tx.insert(bufalo).values(registros).onConflictDoNothing().returning({ brinco: bufalo.brinco });
+      return criados.flatMap(({ brinco }) => brinco ? [brinco] : []);
+    });
+  }
+
   /**
    * Cria novo búfalo.
    * Equivalente ao método original create().
@@ -516,30 +558,7 @@ export class BufaloRepositoryDrizzle {
       const db = this.databaseService.db;
 
       // Mapeia snake_case (DTO) → camelCase (schema)
-      const mappedData = {
-        ...(data.id ? { idBufalo: data.id } : {}),
-        nome: data.nome,
-        brinco: data.brinco,
-        microchip: data.microchip,
-        dtNascimento: data.dt_nascimento,
-        nivelMaturidade: data.nivel_maturidade,
-        sexo: data.sexo,
-        dataBaixa: data.data_baixa,
-        status: data.status,
-        motivoInativo: data.motivo_inativo,
-        idRaca: data.id_raca,
-        idPropriedade: data.id_propriedade,
-        idGrupo: data.id_grupo,
-        origem: data.origem,
-        brincoOriginal: data.brinco_original,
-        registroProv: data.registro_prov,
-        registroDef: data.registro_def,
-        categoria: data.categoria,
-        idPai: data.id_pai,
-        idMae: data.id_mae,
-        idPaiSemen: data.id_pai_semen,
-        idMaeOvulo: data.id_mae_ovulo,
-      };
+      const mappedData = this.mapearCriacao(data);
 
       const result = await db.insert(bufalo).values(mappedData).returning();
       const novoBufalo = result[0];

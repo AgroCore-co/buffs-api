@@ -45,6 +45,7 @@ const propriedadesBanco: Record<string, string> = {
   id_mae_ovulo: 'idMaeOvulo',
 };
 const TAMANHO_PAGINA_EXPORTACAO = 1000;
+const TAMANHO_LOTE_IMPORTACAO = 250;
 
 class BrincoDuplicadoError extends Error {
   constructor(
@@ -103,6 +104,49 @@ export class BufalosPlanilhaService {
     const colunaBrinco = headers.get('brinco')!;
     for (let linha = 2; linha <= sheet.rowCount; linha++) contar(sheet.getRow(linha).getCell(colunaBrinco).value);
     const resultado: ImportResponseDto = { totalRows: 0, imported: 0, skipped: 0, errors: [], warnings: [] };
+    type Linha = { numero: number; dto: CreateBufaloDto; brinco: string; chave: string };
+    const lote: Linha[] = [];
+    const chavesNoLote = new Set<string>();
+    const registrarErro = (numero: number, erro: unknown) => {
+      resultado.skipped++;
+      const duplicado = erro instanceof BrincoDuplicadoError ? erro.brinco : undefined;
+      resultado.errors.push({
+        row: numero,
+        field: duplicado === undefined ? '' : 'brinco',
+        value: duplicado ?? '',
+        message: erro instanceof Error ? erro.message : 'Erro ao importar linha.',
+      });
+    };
+    const registrarCriacao = (linha: Linha) => {
+      brincos.add(linha.chave);
+      resultado.imported++;
+    };
+    const criarUma = async (linha: Linha) => {
+      try {
+        await this.criarIndividual(linha.dto, linha.brinco, propriedadeId, user);
+        registrarCriacao(linha);
+      } catch (erro) {
+        registrarErro(linha.numero, erro);
+      }
+    };
+    const gravarLote = async () => {
+      if (!lote.length) return;
+      let gravados = new Set<string>();
+      try {
+        // Ordena as chaves de gravação para reduzir disputas entre importações concorrentes.
+        const dtos = [...lote].sort((a, b) => a.chave.localeCompare(b.chave)).map(linha => linha.dto);
+        gravados = new Set(await this.animais.criarLotePlanilha(propriedadeId, dtos, user));
+      } catch {
+        // Uma restrição pode reverter o lote inteiro. A gravação individual isola a linha inválida.
+      }
+      for (const linha of lote) {
+        if (gravados.has(linha.brinco)) registrarCriacao(linha);
+        else await criarUma(linha);
+      }
+      lote.length = 0;
+      chavesNoLote.clear();
+    };
+
     for (let n = 2; n <= sheet.rowCount; n++) {
       const row = sheet.getRow(n);
       if (!row.hasValues) continue;
@@ -124,60 +168,70 @@ export class BufalosPlanilhaService {
         const brinco = String(dados.brinco ?? '').trim();
         if (!brinco) throw new Error('Brinco é obrigatório.');
         const chave = brinco.toLocaleLowerCase();
+        if (chavesNoLote.has(chave)) await gravarLote();
         if (brincos.has(chave)) throw new BrincoDuplicadoError(brinco, ocorrencias.get(chave) ?? 2);
         const dto = plainToInstance(CreateBufaloDto, dados);
         const erros = await validate(dto);
         if (erros.length) throw new Error(erros.flatMap((e) => Object.values(e.constraints ?? {})).join('; '));
-        if (
-          dto.idGrupo &&
-          !(await this.database.db.query.grupo.findFirst({
-            where: and(eq(grupo.idGrupo, dto.idGrupo), eq(grupo.idPropriedade, propriedadeId), isNull(grupo.deletedAt)),
-          }))
-        )
-          throw new Error('idGrupo não pertence à propriedade.');
-        for (const [campo, id] of [
-          ['idPai', dto.idPai],
-          ['idMae', dto.idMae],
-        ] as const) {
-          if (
-            id &&
-            !(await this.database.db.query.bufalo.findFirst({
-              where: and(eq(bufalo.idBufalo, id), eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)),
-            }))
-          )
-            throw new Error(`${campo} não pertence à propriedade.`);
+        const linha = { numero: n, dto, brinco, chave };
+        if (dto.idPai || dto.idMae || dto.id_pai_semen || dto.id_mae_ovulo) {
+          await gravarLote();
+          await criarUma(linha);
+        } else {
+          lote.push(linha);
+          chavesNoLote.add(chave);
+          if (lote.length === TAMANHO_LOTE_IMPORTACAO) await gravarLote();
         }
-        for (const [campo, id] of [
-          ['id_pai_semen', dto.id_pai_semen],
-          ['id_mae_ovulo', dto.id_mae_ovulo],
-        ] as const) {
-          if (
-            id &&
-            !(await this.database.db.query.materialgenetico.findFirst({
-              where: and(eq(materialgenetico.idMaterial, id), eq(materialgenetico.idPropriedade, propriedadeId), isNull(materialgenetico.deletedAt)),
-            }))
-          )
-            throw new Error(`${campo} não pertence à propriedade.`);
-        }
-        try {
-          await this.animais.create(dto, user);
-        } catch (error) {
-          if (error instanceof BrincoEmUsoException) throw new BrincoDuplicadoError(brinco);
-          throw new Error('Não foi possível cadastrar o búfalo; confira os dados e referências.');
-        }
-        brincos.add(chave);
-        resultado.imported++;
-      } catch (error) {
-        resultado.skipped++;
-        resultado.errors.push({
-          row: n,
-          field: error instanceof BrincoDuplicadoError ? 'brinco' : '',
-          value: error instanceof BrincoDuplicadoError ? error.brinco : '',
-          message: error instanceof Error ? error.message : 'Erro ao importar linha.',
-        });
+      } catch (erro) {
+        registrarErro(n, erro);
       }
     }
+    await gravarLote();
+    resultado.errors.sort((a, b) => a.row - b.row);
     return resultado;
+  }
+
+  private async criarIndividual(dto: CreateBufaloDto, brinco: string, propriedadeId: string, user: any) {
+    if (
+      dto.idGrupo &&
+      !(await this.database.db.query.grupo.findFirst({
+        columns: { idGrupo: true },
+        where: and(eq(grupo.idGrupo, dto.idGrupo), eq(grupo.idPropriedade, propriedadeId), isNull(grupo.deletedAt)),
+      }))
+    )
+      throw new Error('idGrupo não pertence à propriedade.');
+    for (const [campo, id] of [
+      ['idPai', dto.idPai],
+      ['idMae', dto.idMae],
+    ] as const) {
+      if (
+        id &&
+        !(await this.database.db.query.bufalo.findFirst({
+          columns: { idBufalo: true },
+          where: and(eq(bufalo.idBufalo, id), eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)),
+        }))
+      )
+        throw new Error(`${campo} não pertence à propriedade.`);
+    }
+    for (const [campo, id] of [
+      ['id_pai_semen', dto.id_pai_semen],
+      ['id_mae_ovulo', dto.id_mae_ovulo],
+    ] as const) {
+      if (
+        id &&
+        !(await this.database.db.query.materialgenetico.findFirst({
+          columns: { idMaterial: true },
+          where: and(eq(materialgenetico.idMaterial, id), eq(materialgenetico.idPropriedade, propriedadeId), isNull(materialgenetico.deletedAt)),
+        }))
+      )
+        throw new Error(`${campo} não pertence à propriedade.`);
+    }
+    try {
+      await this.animais.create(dto, user);
+    } catch (error) {
+      if (error instanceof BrincoEmUsoException) throw new BrincoDuplicadoError(brinco);
+      throw new Error('Não foi possível cadastrar o búfalo; confira os dados e referências.');
+    }
   }
 
   async exportar(propriedadeId: string, user: any, arquivo: string, sinal?: AbortSignal): Promise<void> {

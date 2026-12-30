@@ -415,10 +415,8 @@ export class BufaloService implements ISoftDelete {
     }
   }
 
-  async create(createDto: CreateBufaloDto, user: any) {
-    const userId = await this.authHelper.getUserId(user);
-
-    const dadosCriacao = {
+  private dadosParaCriacao(createDto: CreateBufaloDto) {
+    return {
       id: createDto.id,
       nome: createDto.nome,
       brinco: createDto.brinco,
@@ -442,6 +440,21 @@ export class BufaloService implements ISoftDelete {
       id_pai_semen: createDto.id_pai_semen,
       id_mae_ovulo: createDto.id_mae_ovulo,
     };
+  }
+
+  async criarLotePlanilha(idPropriedade: string, dtos: CreateBufaloDto[], user: any) {
+    const userId = await this.authHelper.getUserId(user);
+    await this.validatePropriedadeAccess(idPropriedade, userId);
+    if (dtos.some(dto => dto.idPropriedade !== idPropriedade || dto.id || dto.idPai || dto.idMae || dto.id_pai_semen || dto.id_mae_ovulo)) {
+      throw new BadRequestException('Lote deve pertencer à propriedade e não pode conter vínculos genealógicos.');
+    }
+    const dados = dtos.map(dto => this.maturidadeService.processarDadosMaturidade(this.dadosParaCriacao(dto)));
+    return this.bufaloRepo.criarLotePlanilha(idPropriedade, dados);
+  }
+
+  async create(createDto: CreateBufaloDto, user: any) {
+    const userId = await this.authHelper.getUserId(user);
+    const dadosCriacao = this.dadosParaCriacao(createDto);
 
     // Valida acesso à propriedade
     await this.validatePropriedadeAccess(dadosCriacao.id_propriedade, userId);

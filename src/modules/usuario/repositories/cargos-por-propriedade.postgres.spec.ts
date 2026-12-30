@@ -9,6 +9,7 @@ import { DatabaseService } from '../../../core/database/database.service';
 import { SupabaseService } from '../../../core/supabase/supabase.service';
 import { AlertasScheduler } from '../../alerta/alerta.scheduler';
 import { AlertaSanitarioService } from '../../alerta/services/alerta-sanitario.service';
+import { BufaloService } from '../../rebanho/bufalo/bufalo.service';
 import { BufaloScheduler } from '../../rebanho/bufalo/bufalo.scheduler';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
@@ -115,6 +116,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
     await pool.query(`
       ALTER TABLE bufalo ALTER COLUMN id_bufalo SET DEFAULT gen_random_uuid();
+      CREATE UNIQUE INDEX ux_bufalo_brinco_propriedade_ativo
+        ON bufalo (id_propriedade, lower(btrim(brinco)))
+        WHERE deleted_at IS NULL AND btrim(brinco) <> '';
       ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid();
       ALTER TABLE alertas ALTER COLUMN id_alerta SET DEFAULT gen_random_uuid(),
         ALTER COLUMN visto SET DEFAULT false, ALTER COLUMN created_at SET DEFAULT now(),
@@ -977,7 +981,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const planilha = async (linhas: string[][]) => {
         const arquivo = new ExcelJS.Workbook();
         const aba = arquivo.addWorksheet('Búfalos');
-        aba.addRow(['nome', 'brinco', 'sexo']);
+        aba.addRow(['nome', 'brinco', 'sexo', 'idGrupo']);
         aba.addRows(linhas);
         return Buffer.from(await arquivo.xlsx.writeBuffer());
       };
@@ -1049,6 +1053,61 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         ['Cadastro A', 'CAD-001'], ['Novo A', 'COM-001'], ['Outro A', 'NOV-001'], ...animaisPaginados,
       ].sort());
       expect(arquivoB).toEqual([['Cadastro B', 'CAD-002'], ['Novo B', 'COM-001']]);
+
+      const cadastrosMistos = await planilha([
+        ['Nome excede o limite do banco', 'INV-001', 'F'],
+        ['Grupo externo', 'EXT-001', 'F', grupoB],
+        ['Válido no lote', 'VAL-001', 'F'],
+      ]);
+      await importar(fazendaA, tokenA, orgA, cadastrosMistos).expect(200)
+        .expect(({ body: resultado }) => {
+          expect(resultado).toMatchObject({ totalRows: 3, imported: 1, skipped: 2 });
+          expect(resultado.errors).toEqual([
+            expect.objectContaining({ row: 2, message: 'Não foi possível cadastrar o búfalo; confira os dados e referências.' }),
+            expect.objectContaining({ row: 3, message: 'idGrupo não pertence à propriedade.' }),
+          ]);
+        });
+
+      const concorrenteA = await planilha([['Concorrente A', 'CON-001', 'F']]);
+      const concorrenteB = await planilha([[], ['Concorrente B', ' con-001 ', 'F']]);
+      const rebanho = app.get(BufaloService);
+      const criarLote = rebanho.criarLotePlanilha.bind(rebanho);
+      let liberar!: () => void;
+      const barreira = new Promise<void>(resolve => { liberar = resolve; });
+      let expirou = false;
+      const prazo = setTimeout(() => { expirou = true; liberar(); }, 5000);
+      let chegaram = 0;
+      const observador = jest.spyOn(rebanho, 'criarLotePlanilha').mockImplementation(async (...args) => {
+        if (++chegaram === 2) liberar();
+        await barreira;
+        return criarLote(...args);
+      });
+      try {
+        // As duas requisições leem os brincos antes que qualquer lote possa gravar.
+        const [respostaA, respostaB] = await Promise.all([
+          importar(fazendaA, tokenA, orgA, concorrenteA).expect(200),
+          importar(fazendaA, tokenA, orgA, concorrenteB).expect(200),
+        ]);
+        expect(expirou).toBe(false);
+        expect(observador).toHaveBeenCalledTimes(2);
+        expect(respostaA.body.imported + respostaB.body.imported).toBe(1);
+        expect(respostaA.body.skipped + respostaB.body.skipped).toBe(1);
+        const perdeuA = respostaA.body.skipped === 1;
+        const perdedora = perdeuA ? respostaA.body : respostaB.body;
+        const brinco = perdeuA ? 'CON-001' : 'con-001';
+        expect(perdedora.errors).toEqual([{
+          row: perdeuA ? 2 : 3,
+          field: 'brinco',
+          value: brinco,
+          message: expect.stringContaining(`Já existe um cadastro com o brinco "${brinco}"`),
+        }]);
+        expect((await pool.query(
+          "SELECT id_propriedade FROM bufalo WHERE lower(btrim(brinco)) = 'con-001' AND deleted_at IS NULL",
+        )).rows).toEqual([{ id_propriedade: fazendaA }]);
+      } finally {
+        clearTimeout(prazo);
+        observador.mockRestore();
+      }
     } finally {
       await app.close();
     }
