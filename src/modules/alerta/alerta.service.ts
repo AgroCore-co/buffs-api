@@ -4,7 +4,7 @@ import { PaginationDto } from '../../core/dto/pagination.dto';
 import { PaginatedResponse } from '../../core/dto/pagination.dto';
 import { createPaginatedResponse, calculatePaginationParams } from '../../core/utils/pagination.utils';
 import { formatDateFields, formatDateFieldsArray } from '../../core/utils/date-formatter.utils';
-import { AlertaRepositoryDrizzle } from './repositories/alerta.repository.drizzle';
+import { AlertaRepositoryDrizzle, type RetornoSanitario } from './repositories/alerta.repository.drizzle';
 import { getErrorMessage } from 'src/core/utils/error.utils';
 
 interface AlertaFilter {
@@ -80,6 +80,10 @@ export class AlertasService {
   constructor(
     private readonly alertaRepo: AlertaRepositoryDrizzle,
   ) {}
+
+  criarRetornosSanitarios(idPropriedade: string, retornos: RetornoSanitario[]): Promise<number> {
+    return this.alertaRepo.criarRetornosSanitarios(idPropriedade, retornos);
+  }
 
   /**
    * Cria um novo alerta no banco de dados.

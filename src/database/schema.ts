@@ -106,6 +106,9 @@ export const alertas = pgTable(
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
     index('idx_alertas_sync_propriedade').on(table.idPropriedade, table.updatedAt.desc(), table.dataAlerta.desc()),
+    index('idx_alertas_pendentes_origem')
+      .on(table.idPropriedade, table.tipoEventoOrigem, table.nicho, table.idEventoOrigem, table.animalId)
+      .where(sql`${table.visto} IS NOT TRUE AND ${table.deletedAt} IS NULL`),
     foreignKey({
       columns: [table.animalId],
       foreignColumns: [bufalo.idBufalo],
@@ -355,6 +358,9 @@ export const dadossanitarios = pgTable(
     index('idx_dadossanitarios_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
+    index('idx_dadossanitarios_retorno_propriedade')
+      .on(table.idPropriedade, table.dtRetorno, table.idSanit)
+      .where(sql`${table.necessitaRetorno} AND ${table.deletedAt} IS NULL`),
     foreignKey({
       columns: [table.idBufalo],
       foreignColumns: [bufalo.idBufalo],

@@ -851,6 +851,12 @@ USING (public.buffs_acesso_propriedade(id_propriedade))
 WITH CHECK (public.buffs_acesso_propriedade(id_propriedade));
 SQL
 "${psql[@]}" < "$root/drizzle/0015_desempenho-rebanho-sincronizacao.sql"
+"${psql[@]}" <<'SQL'
+ALTER TABLE dadossanitarios ADD COLUMN necessita_retorno boolean, ADD COLUMN dt_retorno timestamptz, ADD COLUMN deleted_at timestamptz;
+ALTER TABLE alertas ADD COLUMN visto boolean, ADD COLUMN tipo_evento_origem varchar, ADD COLUMN nicho varchar,
+  ADD COLUMN id_evento_origem uuid, ADD COLUMN deleted_at timestamptz;
+SQL
+"${psql[@]}" < "$root/drizzle/0016_desempenho-jobs-alertas-maturidade.sql"
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" >/dev/null
 echo 'Auditoria final de RLS e permissões aprovada, incluindo os controles negativos.'
 

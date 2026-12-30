@@ -8,6 +8,7 @@ import { AppModule } from '../../../app.module';
 import { DatabaseService } from '../../../core/database/database.service';
 import { SupabaseService } from '../../../core/supabase/supabase.service';
 import { AlertasScheduler } from '../../alerta/alerta.scheduler';
+import { AlertaSanitarioService } from '../../alerta/services/alerta-sanitario.service';
 import { BufaloScheduler } from '../../rebanho/bufalo/bufalo.scheduler';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
@@ -209,6 +210,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoPerfis);
     const migracaoDesempenho = readFileSync('drizzle/0015_desempenho-rebanho-sincronizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoDesempenho);
+    const migracaoJobs = readFileSync('drizzle/0016_desempenho-jobs-alertas-maturidade.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoJobs);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -590,33 +593,39 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   });
 
-  it('executa os jobs reais com acesso por propriedade e sem duplicar alertas pendentes', async () => {
+  it('pagina os jobs reais por propriedade e deduplica retornos sanitários inclusive na concorrência', async () => {
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: 'segredo-local-de-teste' }))
       .overrideProvider(SupabaseService).useValue({})
       .compile();
     const app = modulo.createNestApplication({ logger: false });
     const listarAlertasDoJob = () => pool.query(`
-      SELECT id_propriedade, animal_id FROM alertas
-      WHERE tipo_evento_origem = 'DADOS_SANITARIOS' ORDER BY id_propriedade
+      SELECT id_propriedade, animal_id, count(*)::int AS total, count(DISTINCT id_evento_origem)::int AS origens
+      FROM alertas WHERE tipo_evento_origem = 'DADOS_SANITARIOS' AND visto IS NOT TRUE
+      GROUP BY id_propriedade, animal_id
     `);
     try {
       await app.init();
       await pool.query("UPDATE dadossanitarios SET necessita_retorno = true, dt_retorno = now() + interval '1 day' WHERE id_sanit = $1", [vacinaB]);
       await pool.query(`
         INSERT INTO dadossanitarios (id_sanit,id_propriedade,id_bufalo,dt_aplicacao,necessita_retorno,dt_retorno)
-        VALUES (gen_random_uuid(),$1,$3,now(),true,now() + interval '1 day'),
-               (gen_random_uuid(),$2,$4,now(),true,now() + interval '1 day')
+        SELECT gen_random_uuid(),$1::uuid,$3::uuid,now(),true,now() + interval '1 day' FROM generate_series(1,105)
+        UNION ALL SELECT gen_random_uuid(),$2::uuid,$4::uuid,now(),true,now() + interval '1 day'
       `, [fazendaA, removida, animalA, animalRemovido]);
 
       const scheduler = app.get(AlertasScheduler);
       const database = app.get(DatabaseService);
+      const sanitario = app.get(AlertaSanitarioService);
+      await expect(database.executarJobNaPropriedade(fazendaA, () => sanitario.verificarTratamentos(fazendaB)))
+        .resolves.toBe(0);
       const clienteLock = await database.getPool().connect();
       const chave = 'alertas:00:00:' + fazendaB;
       try {
         await clienteLock.query('SELECT pg_advisory_lock(hashtextextended($1, 0))', [chave]);
         await scheduler.verificarTratamentos();
-        expect((await listarAlertasDoJob()).rows).toEqual([{ id_propriedade: fazendaA, animal_id: animalA }]);
+        expect((await listarAlertasDoJob()).rows).toEqual([
+          { id_propriedade: fazendaA, animal_id: animalA, total: 105, origens: 105 },
+        ]);
       } finally {
         try {
           await clienteLock.query('SELECT pg_advisory_unlock(hashtextextended($1, 0))', [chave]);
@@ -628,14 +637,28 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await scheduler.verificarTratamentos();
       await scheduler.verificarTratamentos();
       const { rows } = await listarAlertasDoJob();
+      const esperados = [
+        { id_propriedade: fazendaA, animal_id: animalA, total: 105, origens: 105 },
+        { id_propriedade: fazendaB, animal_id: animalB, total: 1, origens: 1 },
+      ];
       expect(rows).toHaveLength(2);
-      expect(rows).toEqual(expect.arrayContaining([
-        { id_propriedade: fazendaA, animal_id: animalA },
-        { id_propriedade: fazendaB, animal_id: animalB },
-      ]));
+      expect(rows).toEqual(expect.arrayContaining(esperados));
+
+      await pool.query("UPDATE alertas SET visto = true WHERE tipo_evento_origem = 'DADOS_SANITARIOS' AND id_evento_origem = $1", [vacinaB]);
+      const verificarB = (idPropriedade: string) =>
+        database.executarJobNaPropriedade(fazendaB, () => sanitario.verificarTratamentos(idPropriedade));
+      const criados = await Promise.all([verificarB(fazendaB), verificarB(fazendaB.toUpperCase())]);
+      expect(criados.sort()).toEqual([0, 1]);
+      expect((await listarAlertasDoJob()).rows).toEqual(expect.arrayContaining(esperados));
+
       expect((await database.db.execute(sql`SELECT id_alerta FROM alertas`)).rows).toEqual([]);
       expect((await database.db.execute(sql`SELECT id_propriedade FROM propriedade`)).rows).toEqual([]);
 
+      await pool.query(`
+        INSERT INTO bufalo (id_bufalo,id_propriedade,nome,nivel_maturidade,dt_nascimento,sexo,status)
+        SELECT gen_random_uuid(),$1,'Teste paginação','B',now() - interval '5 years','F',true
+        FROM generate_series(1,1002)
+      `, [fazendaA]);
       await pool.query(`
         UPDATE bufalo SET nivel_maturidade = 'B', dt_nascimento = now() - interval '5 years', sexo = 'F', status = true
         WHERE id_bufalo IN ($1,$2,$3)
@@ -645,10 +668,16 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         [animalA, animalB, animalRemovido]);
       expect(Object.fromEntries(maturidade.map(item => [item.id_bufalo, item.nivel_maturidade])))
         .toEqual({ [animalA]: 'V', [animalB]: 'V', [animalRemovido]: 'B' });
+      const { rows: paginas } = await pool.query(
+        "SELECT nivel_maturidade, count(*)::int AS total FROM bufalo WHERE nome = 'Teste paginação' AND id_propriedade = $1 GROUP BY nivel_maturidade",
+        [fazendaA],
+      );
+      expect(paginas).toEqual([{ nivel_maturidade: 'V', total: 1002 }]);
     } finally {
       await app.close();
+      await pool.query("DELETE FROM bufalo WHERE nome = 'Teste paginação' AND id_propriedade = $1", [fazendaA]);
     }
-  });
+  }, 20000);
 
   it('impõe RLS em leituras e escritas e limpa o contexto quando a conexão volta ao pool', async () => {
     const database = new DatabaseService(new ConfigService({ DATABASE_URL: urlApi.href }));
@@ -706,6 +735,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         expect((await listarBufalos()).rows).toEqual([{ id_propriedade: fazendaB }]);
         expect((await database.db.execute(sql`SELECT id_propriedade FROM grupo`)).rows)
           .toEqual([{ id_propriedade: fazendaB }]);
+        await expect(database.db.execute(sql`
+          UPDATE bufalo SET id_propriedade = ${fazendaA} WHERE id_bufalo = ${animalB}
+        `)).rejects.toMatchObject({ cause: { code: '42501' } });
       });
       expect((await listarBufalos()).rows).toEqual([]);
 

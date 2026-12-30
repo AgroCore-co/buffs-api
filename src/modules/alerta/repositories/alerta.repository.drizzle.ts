@@ -1,13 +1,16 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, desc, gte, lte, inArray, count, asc, isNull, type SQL } from 'drizzle-orm';
+import { eq, and, desc, gte, lte, inArray, count, asc, isNull, sql, type SQL } from 'drizzle-orm';
 import { alertas, bufalo, propriedade } from 'src/database/schema';
-import { type CreateAlertaDto, type UpdateAlertaDto } from '../dto/create-alerta.dto';
+import { NichoAlerta, PrioridadeAlerta, type CreateAlertaDto, type UpdateAlertaDto } from '../dto/create-alerta.dto';
 
 import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
+import { alertaRetornoPendente, TIPO_RETORNO_SANITARIO } from './retorno-sanitario';
 
 type AlertaInsert = typeof alertas.$inferInsert;
+export type RetornoSanitario = Pick<AlertaInsert, 'dataAlerta' | 'motivo' | 'observacao' | 'localizacao' | 'grupo'>
+  & { animalId: string; idEventoOrigem: string };
 
 /**
  * Repository Drizzle para alertas
@@ -26,6 +29,45 @@ export class AlertaRepositoryDrizzle {
       repository: 'AlertaRepositoryDrizzle',
       method,
     });
+  }
+
+  async criarRetornosSanitarios(idPropriedade: string, retornos: RetornoSanitario[]): Promise<number> {
+    if (!retornos.length) return 0;
+    return this.databaseService.db.transaction(async tx => {
+      // O agendamento e a verificação manual compartilham a deduplicação por propriedade.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('alertas:retorno:' || ${idPropriedade}::uuid::text, 0))`);
+      const [fazenda] = await tx.select({ id: propriedade.idPropriedade }).from(propriedade)
+        .where(and(eq(propriedade.idPropriedade, idPropriedade), isNull(propriedade.deletedAt))).for('share');
+      if (!fazenda) return 0;
+
+      const ids = [...new Set(retornos.map(retorno => retorno.animalId))];
+      const animais = await tx.select({ id: bufalo.idBufalo }).from(bufalo)
+        .where(and(eq(bufalo.idPropriedade, fazenda.id), isNull(bufalo.deletedAt), inArray(bufalo.idBufalo, ids)))
+        .orderBy(asc(bufalo.idBufalo)).for('share');
+      const animaisDisponiveis = new Set(animais.map(animal => animal.id));
+
+      const pendentes = await tx.select({ idEventoOrigem: alertas.idEventoOrigem, animalId: alertas.animalId }).from(alertas)
+        .where(and(alertaRetornoPendente(fazenda.id), inArray(alertas.idEventoOrigem, retornos.map(retorno => retorno.idEventoOrigem))));
+      const chave = (retorno: Pick<AlertaInsert, 'idEventoOrigem' | 'animalId'>) =>
+        `${retorno.idEventoOrigem}:${retorno.animalId}`;
+      const chavesPendentes = new Set(pendentes.map(chave));
+      const novos: AlertaInsert[] = [];
+      for (const retorno of retornos) {
+        const identificador = chave(retorno);
+        if (!animaisDisponiveis.has(retorno.animalId) || chavesPendentes.has(identificador)) continue;
+        chavesPendentes.add(identificador);
+        novos.push({
+          ...retorno,
+          idPropriedade: fazenda.id,
+          tipoEventoOrigem: TIPO_RETORNO_SANITARIO,
+          nicho: NichoAlerta.SANITARIO,
+          prioridade: PrioridadeAlerta.MEDIA,
+        });
+      }
+      if (!novos.length) return 0;
+      const criados = await tx.insert(alertas).values(novos).returning({ id: alertas.idAlerta });
+      return criados.length;
+    }, { isolationLevel: 'read committed' });
   }
 
   private vinculoValido() {

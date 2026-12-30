@@ -5,18 +5,6 @@ import { BufaloRepositoryDrizzle } from '../repositories/bufalo.repository.drizz
 import { CreateAlertaDto, NichoAlerta } from '../dto/create-alerta.dto';
 import { AlertaConstants, formatarDataBR } from '../utils/alerta.constants';
 
-interface TratamentoComRetorno {
-  idSanit: string | null;
-  idBufalo: string | null;
-  doenca?: string | null;
-  observacao?: string | null;
-  dtRetorno: string | null;
-  medicacoe?: {
-    tipoTratamento?: string | null;
-    medicacao?: string | null;
-  } | null;
-}
-
 interface VacinacaoProgramada {
   idSanit: string | null;
   idBufalo: string | null;
@@ -46,87 +34,45 @@ export class AlertaSanitarioService {
   /**
    * Verifica tratamentos com retorno programado.
    */
-  async verificarTratamentos(id_propriedade?: string): Promise<number> {
-    this.logger.log(`Verificando tratamentos${id_propriedade ? ` para propriedade ${id_propriedade}` : ''}...`);
+  async verificarTratamentos(idPropriedade: string): Promise<number> {
+    this.logger.log(`Verificando tratamentos para propriedade ${idPropriedade}...`);
+    const hoje = new Date();
+    const inicio = hoje.toISOString().split('T')[0] + 'T00:00:00.000Z';
+    const fim = new Date(hoje);
+    fim.setDate(fim.getDate() + AlertaConstants.ANTECEDENCIA_SANITARIO_DIAS);
+    const limite = fim.toISOString();
+    let alertasCriados = 0;
 
     try {
-      // Buscar IDs dos búfalos da propriedade se fornecida
-      let ids_bufalos: string[] | undefined;
-      if (id_propriedade) {
-        const bufalos = await this.bufaloRepo.buscarIdsBufalosPorPropriedade(id_propriedade);
-        ids_bufalos = bufalos?.filter(Boolean);
-        if (!ids_bufalos || ids_bufalos.length === 0) {
-          this.logger.log('Nenhum búfalo encontrado na propriedade.');
-          return 0;
-        }
+      let cursor: { dtRetorno: string; idSanit: string } | undefined;
+      for (;;) {
+        const tratamentos = await this.sanitarioRepo.buscarTratamentosComRetorno(idPropriedade, inicio, limite, cursor);
+        const ultimo = tratamentos.at(-1);
+        if (!ultimo?.dtRetorno) break;
+
+        const retornos = tratamentos.map(tratamento => {
+          const retorno = new Date(tratamento.dtRetorno!);
+          const intervencao = tratamento.medicacao ?? tratamento.tipoTratamento ?? 'Intervenção';
+          const descricao = tratamento.doenca ?? tratamento.observacao ?? 'condição não especificada';
+          return {
+            animalId: tratamento.idBufalo,
+            idEventoOrigem: tratamento.idSanit,
+            grupo: tratamento.grupo ?? 'Não informado',
+            localizacao: tratamento.localizacao ?? 'Não informada',
+            motivo: `Retorno agendado para ${formatarDataBR(retorno)} - ${intervencao}.`,
+            dataAlerta: retorno.toISOString().split('T')[0],
+            observacao: `Tratamento: ${descricao}. Separar animal para reavaliação veterinária.`,
+          };
+        });
+        alertasCriados += await this.alertasService.criarRetornosSanitarios(idPropriedade, retornos);
+        cursor = { dtRetorno: ultimo.dtRetorno, idSanit: ultimo.idSanit };
       }
-
-      const tratamentos = await this.sanitarioRepo.buscarTratamentosComRetorno(AlertaConstants.ANTECEDENCIA_SANITARIO_DIAS, ids_bufalos);
-
-      if (!tratamentos || tratamentos.length === 0) {
-        this.logger.log('Nenhum tratamento com retorno encontrado.');
-        return 0;
-      }
-
-      let alertasCriados = 0;
-
-      for (const trat of tratamentos) {
-        try {
-          if (!trat.dtRetorno) continue;
-          const alertaCriado = await this.criarAlertaTratamento(trat as TratamentoComRetorno, new Date(trat.dtRetorno));
-          if (alertaCriado) alertasCriados++;
-        } catch (error) {
-          this.logger.error(`Erro ao processar tratamento ${trat.idSanit}:`, error);
-        }
-      }
-
-      this.logger.log(`Verificação de tratamentos concluída: ${alertasCriados} alertas criados.`);
-      return alertasCriados;
     } catch (error) {
       this.logger.error('Erro na verificação de tratamentos:', error);
-      return 0;
     }
-  }
 
-  /**
-   * Cria alerta de tratamento com retorno.
-   */
-  private async criarAlertaTratamento(tratamento: TratamentoComRetorno, dtRetorno: Date): Promise<boolean> {
-    try {
-      if (!tratamento.idBufalo || !tratamento.idSanit) {
-        this.logger.warn('Tratamento ignorado por ausência de idBufalo/idSanit.');
-        return false;
-      }
-
-      const bufaloData = await this.bufaloRepo.buscarBufaloCompleto(tratamento.idBufalo);
-      if (!bufaloData) return false;
-
-      const grupoNome = bufaloData.grupo?.nomeGrupo ?? 'Não informado';
-      const propriedadeNome = bufaloData.propriedade?.nome ?? 'Não informada';
-      const propriedadeId = bufaloData.idPropriedade;
-      const tipoIntervencao = tratamento.medicacoe?.medicacao ?? tratamento.medicacoe?.tipoTratamento ?? 'Intervenção';
-      const descricaoTratamento = tratamento.doenca ?? tratamento.observacao ?? 'condição não especificada';
-
-      const alertaDto: CreateAlertaDto = {
-        animal_id: bufaloData.idBufalo,
-        grupo: grupoNome,
-        localizacao: propriedadeNome,
-        id_propriedade: propriedadeId,
-        motivo: `Retorno agendado para ${formatarDataBR(dtRetorno)} - ${tipoIntervencao}.`,
-        nicho: NichoAlerta.SANITARIO,
-        data_alerta: dtRetorno.toISOString().split('T')[0],
-        texto_ocorrencia_clinica: `Búfalo ${bufaloData.nome} possui retorno agendado para ${formatarDataBR(dtRetorno)} referente a tratamento de ${descricaoTratamento}. Tipo de intervenção: ${tipoIntervencao}. Necessário separar animal para reavaliação veterinária e verificar evolução do quadro clínico.`,
-        observacao: `Tratamento: ${descricaoTratamento}. Separar animal para reavaliação veterinária.`,
-        id_evento_origem: tratamento.idSanit,
-        tipo_evento_origem: 'DADOS_SANITARIOS',
-      };
-
-      await this.alertasService.createIfNotExists(alertaDto);
-      return true;
-    } catch (error) {
-      this.logger.error('Erro ao criar alerta de tratamento:', error);
-      return false;
-    }
+    this.logger.log(`Verificação de tratamentos concluída: ${alertasCriados} alertas criados.`);
+    return alertasCriados;
   }
 
   /**

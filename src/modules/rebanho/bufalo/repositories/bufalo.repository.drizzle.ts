@@ -679,7 +679,7 @@ export class BufaloRepositoryDrizzle {
       const result = await db.update(bufalo).set(updateData).where(and(
         inArray(bufalo.idBufalo, ids), eq(bufalo.status, true), isNull(bufalo.deletedAt),
         idPropriedade ? and(eq(bufalo.idPropriedade, idPropriedade), this.propriedadeAtivaDoAnimal()) : undefined,
-      )).returning();
+      )).returning({ idBufalo: bufalo.idBufalo });
 
       return result;
     } catch (error) {

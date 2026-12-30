@@ -1,10 +1,11 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, gte, lte, inArray, isNull } from 'drizzle-orm';
-import { dadossanitarios, medicacoes } from 'src/database/schema';
+import { eq, and, gte, lte, inArray, isNull, isNotNull, notExists, or, sql } from 'drizzle-orm';
+import { alertas, bufalo, dadossanitarios, grupo, medicacoes, propriedade } from 'src/database/schema';
 
 import { vinculoSanitarioNaPropriedade } from '../../../core/database/vinculos-propriedade';
+import { alertaRetornoPendente } from './retorno-sanitario';
 
 /**
  * Repository Drizzle para busca de dados sanitários.
@@ -24,56 +25,49 @@ export class SanitarioRepositoryDrizzle {
   /**
    * Busca tratamentos com retorno agendado nos próximos X dias.
    */
-  async buscarTratamentosComRetorno(diasAntecedencia: number, ids_bufalos?: string[]) {
-    try {
-      const hoje = new Date();
-      const dataInicio = new Date(hoje.toISOString().split('T')[0]);
-
-      const dataFim = new Date();
-      dataFim.setDate(hoje.getDate() + diasAntecedencia);
-
-      const dataInicioStr = dataInicio.toISOString();
-      const dataFimStr = dataFim.toISOString();
-
-      const conditions: any[] = [
+  async buscarTratamentosComRetorno(
+    idPropriedade: string,
+    inicio: string,
+    fim: string,
+    depois?: { dtRetorno: string; idSanit: string },
+  ) {
+    const db = this.databaseService.db;
+    const pendentes = db.select({ id: alertas.idAlerta }).from(alertas).where(and(
+      alertaRetornoPendente(idPropriedade),
+      eq(alertas.idEventoOrigem, dadossanitarios.idSanit),
+      eq(alertas.animalId, dadossanitarios.idBufalo),
+    ));
+    return db.select({
+      idSanit: dadossanitarios.idSanit,
+      dtRetorno: dadossanitarios.dtRetorno,
+      doenca: dadossanitarios.doenca,
+      observacao: dadossanitarios.observacao,
+      idBufalo: bufalo.idBufalo,
+      grupo: grupo.nomeGrupo,
+      localizacao: propriedade.nome,
+      medicacao: medicacoes.medicacao,
+      tipoTratamento: medicacoes.tipoTratamento,
+    }).from(dadossanitarios)
+      .innerJoin(bufalo, and(eq(bufalo.idBufalo, dadossanitarios.idBufalo),
+        eq(bufalo.idPropriedade, dadossanitarios.idPropriedade), isNull(bufalo.deletedAt)))
+      .innerJoin(propriedade, and(eq(propriedade.idPropriedade, dadossanitarios.idPropriedade), isNull(propriedade.deletedAt)))
+      .leftJoin(grupo, and(eq(grupo.idGrupo, bufalo.idGrupo), eq(grupo.idPropriedade, dadossanitarios.idPropriedade)))
+      .leftJoin(medicacoes, and(eq(medicacoes.idMedicacao, dadossanitarios.idMedicao),
+        eq(medicacoes.idPropriedade, dadossanitarios.idPropriedade)))
+      .where(and(
+        eq(dadossanitarios.idPropriedade, idPropriedade),
         eq(dadossanitarios.necessitaRetorno, true),
-        gte(dadossanitarios.dtRetorno, dataInicioStr),
-        lte(dadossanitarios.dtRetorno, dataFimStr),
-      ];
-
-      if (ids_bufalos) {
-        conditions.push(inArray(dadossanitarios.idBufalo, ids_bufalos));
-      }
-
-      return await this.databaseService.db.query.dadossanitarios.findMany({
-        where: and(...conditions, vinculoSanitarioNaPropriedade(this.databaseService.db), isNull(dadossanitarios.deletedAt)),
-        columns: {
-          idSanit: true,
-          idBufalo: true,
-          doenca: true,
-          observacao: true,
-          idMedicao: true,
-          dtRetorno: true,
-        },
-        with: {
-          medicacoe: {
-            columns: {
-              tipoTratamento: true,
-              medicacao: true,
-            },
-          },
-        },
-      });
-    } catch (error) {
-      const normalizedError = this.toError(error);
-      this.logger.logError(normalizedError, {
-        repository: 'SanitarioRepositoryDrizzle',
-        method: 'buscarTratamentosComRetorno',
-        diasAntecedencia,
-        ids_bufalos,
-      });
-      throw new InternalServerErrorException(`Erro ao buscar tratamentos com retorno: ${normalizedError.message}`);
-    }
+        isNull(dadossanitarios.deletedAt),
+        gte(dadossanitarios.dtRetorno, inicio),
+        lte(dadossanitarios.dtRetorno, fim),
+        or(isNull(dadossanitarios.idMedicao), isNotNull(medicacoes.idMedicacao)),
+        notExists(pendentes),
+        depois
+          ? sql`(${dadossanitarios.dtRetorno}, ${dadossanitarios.idSanit}) > (${depois.dtRetorno}::timestamptz, ${depois.idSanit}::uuid)`
+          : undefined,
+      ))
+      .orderBy(dadossanitarios.dtRetorno, dadossanitarios.idSanit)
+      .limit(100);
   }
 
   /**
