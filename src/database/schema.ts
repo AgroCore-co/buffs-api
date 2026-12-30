@@ -760,6 +760,19 @@ export const usuarioorganizacao = pgTable('usuarioorganizacao', {
   check('usuarioorganizacao_cargo_check', sql`${t.cargo} IN ('ADMIN', 'MEMBRO')`),
 ]);
 
+export const conviteorganizacao = pgTable('conviteorganizacao', {
+  idConvite: uuid('id_convite').defaultRandom().primaryKey(),
+  idOrganizacao: uuid('id_organizacao').notNull().references(() => organizacao.idOrganizacao),
+  idUsuario: uuid('id_usuario').notNull().references(() => usuario.idUsuario),
+  criadoPor: uuid('criado_por').notNull().references(() => usuario.idUsuario),
+  criadoEm: timestamp('criado_em', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
+  expiraEm: timestamp('expira_em', { withTimezone: true, mode: 'string' }).default(sql`now() + interval '7 days'`).notNull(),
+  aceitoEm: timestamp('aceito_em', { withTimezone: true, mode: 'string' }),
+}, (t) => [
+  unique('uq_convite_organizacao').on(t.idConvite, t.idOrganizacao),
+  uniqueIndex('ux_convite_organizacao_pendente').on(t.idUsuario, t.idOrganizacao).where(sql`${t.aceitoEm} IS NULL`),
+]);
+
 export const propriedade = pgTable(
   'propriedade',
   {
@@ -1003,3 +1016,23 @@ export const usuariopropriedade = pgTable(
     primaryKey({ columns: [table.idUsuario, table.idPropriedade], name: 'usuariopropriedade_pkey' }),
   ],
 );
+
+export const convitepropriedade = pgTable('convitepropriedade', {
+  idConvite: uuid('id_convite').notNull(),
+  idOrganizacao: uuid('id_organizacao').notNull(),
+  idPropriedade: uuid('id_propriedade').notNull(),
+  cargo: varchar({ length: 50 }).notNull(),
+}, (t) => [
+  primaryKey({ columns: [t.idConvite, t.idPropriedade] }),
+  foreignKey({
+    columns: [t.idConvite, t.idOrganizacao],
+    foreignColumns: [conviteorganizacao.idConvite, conviteorganizacao.idOrganizacao],
+    name: 'fk_convitepropriedade_convite',
+  }).onDelete('cascade'),
+  foreignKey({
+    columns: [t.idPropriedade, t.idOrganizacao],
+    foreignColumns: [propriedade.idPropriedade, propriedade.idOrganizacao],
+    name: 'fk_convitepropriedade_propriedade',
+  }),
+  check('convitepropriedade_cargo_check', sql`${t.cargo} IN ('GERENTE', 'FUNCIONARIO', 'VETERINARIO')`),
+]);

@@ -7,6 +7,17 @@
 - O cadastro de funcionário cria o vínculo com a organização e com sua propriedade. O titular ou gerente autorizado pode vincular um membro da mesma organização a uma fazenda em `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, enviando o `cargo` da fazenda no corpo. Gerentes podem atribuir cargos de funcionário e veterinário.
 - A seleção e a autorização por organização ocorrem no NestJS. O PostgreSQL verifica, por chaves estrangeiras compostas, a consistência entre organização, proprietário, membros e fazendas. Transferências de fazendas entre organizações são rejeitadas pelo banco.
 
+## Convites para contas existentes
+
+A migração `0017_convites-organizacao.sql` cria os convites e seus vínculos por propriedade. As duas tabelas têm RLS ativo e os papéis de execução acessam os dados apenas pelas funções previstas no PostgreSQL.
+
+- `POST /organizacoes/convites` emite um convite na organização selecionada. O corpo contém `idUsuario`, o UUID local da conta destinatária, e `propriedades`, uma lista de objetos com `idPropriedade` e `cargo`. O administrador da organização pode conceder os cargos que pode administrar naquela propriedade. O convite vence em sete dias. Uma conta com vínculo ou convite pendente na mesma organização recebe HTTP 409.
+- `GET /organizacoes/convites` lista apenas os convites pendentes e válidos da conta autenticada. A resposta inclui a organização, a validade e as propriedades com os respectivos cargos.
+- `POST /organizacoes/convites/:idConvite/aceitar` dispensa a seleção de organização. Somente a conta destinatária pode aceitar. O PostgreSQL revalida as permissões do emissor e o estado das propriedades. O aceite grava o vínculo organizacional `MEMBRO` e todos os vínculos de propriedade em uma transação. Em aceites concorrentes, um retorna HTTP 200 e o outro HTTP 409. Um convite expirado retorna HTTP 410 enquanto estiver registrado.
+- `DELETE /organizacoes/membros/:idUsuario` revoga o acesso à organização selecionada e remove seus vínculos por propriedade. O convite consumido continua sem poder ser reutilizado. Os acessos às demais organizações ficam disponíveis com o mesmo token.
+
+O destinatário encontra e aceita o convite pela API autenticada, sem depender de envio externo. Execute `npm run test:multitenancy` para validar o fluxo no backend local.
+
 ## Migração 0008
 
 Aplique `drizzle/0008_organizacoes-e-vinculos.sql` com o papel de migrações, após a `0007`. Inicie localmente a versão do backend que grava os vínculos obrigatórios. Cada dono recebe uma organização para suas fazendas e os cargos locais existentes são preservados. Fazendas sem dono são agrupadas individualmente, com os vínculos legados que já existiam.

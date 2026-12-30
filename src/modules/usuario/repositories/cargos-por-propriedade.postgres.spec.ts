@@ -13,6 +13,7 @@ import { BufaloService } from '../../rebanho/bufalo/bufalo.service';
 import { BufaloScheduler } from '../../rebanho/bufalo/bufalo.scheduler';
 import { randomUUID } from 'crypto';
 import { readFileSync } from 'fs';
+import { setTimeout as esperar } from 'node:timers/promises';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { sql } from 'drizzle-orm';
@@ -216,6 +217,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoDesempenho);
     const migracaoJobs = readFileSync('drizzle/0016_desempenho-jobs-alertas-maturidade.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoJobs);
+    const migracaoConvites = readFileSync('drizzle/0017_convites-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoConvites);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -847,7 +850,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     expect(await auth.getUserPropriedades(funcionario)).toEqual([fazendaB]);
   });
 
-  it('isola o ciclo completo entre duas organizações pelo login restrito da API', async () => {
+  it('aceita um convite uma vez e revoga só os vínculos da organização convidante', async () => {
     const segredo = 'segredo-local-de-teste';
     const senha = 'senha-local-da-fase-dois';
     const identidades = new Map<string, { id: string; email: string; identities: object[] }>();
@@ -887,19 +890,24 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         const { body } = await api.post('/auth/signin').send({ email, password: senha }).expect(201);
         return 'Bearer ' + body.access_token;
       };
-      const cadastrarFazenda = async (nome: string, cnpj: string) => {
-        const email = `fase2-${nome.toLowerCase()}@teste.example`;
-        await api.post('/auth/signup-proprietario').send({ email, nome, password: senha }).expect(201);
-        const token = await entrar(email);
+      const criarFazenda = async (token: string, nome: string, cnpj: string) => {
         const { body: endereco } = await api.post('/enderecos').set('Authorization', token)
           .send({ pais: 'Brasil', estado: 'PA', cidade: 'Belém' }).expect(201);
         const { body: fazenda } = await api.post('/propriedades').set('Authorization', token)
           .send({ nome, cnpj, idEndereco: endereco.idEndereco }).expect(201);
         return { token, propriedade: fazenda.idPropriedade as string, organizacao: fazenda.idOrganizacao as string };
       };
+      const cadastrarFazenda = async (nome: string, cnpj: string) => {
+        const email = `fase2-${nome.toLowerCase()}@teste.example`;
+        await api.post('/auth/signup-proprietario').send({ email, nome, password: senha }).expect(201);
+        return criarFazenda(await entrar(email), nome, cnpj);
+      };
       const a = await cadastrarFazenda('Fazenda-A', '10.000.001/0001-01');
       const b = await cadastrarFazenda('Fazenda-B', '10.000.002/0001-01');
+      const b2 = await criarFazenda(b.token, 'Fazenda-B2', '10.000.003/0001-01');
+      const b3 = await criarFazenda(b.token, 'Fazenda-B3', '10.000.004/0001-01');
       expect(a.organizacao).not.toBe(b.organizacao);
+      expect([b2.organizacao, b3.organizacao]).toEqual([b.organizacao, b.organizacao]);
 
       const dadosAlerta = { nicho: 'MANEJO', data_alerta: '2026-01-01', motivo: 'Inspeção da fazenda' };
       const criarAlerta = async (destino: typeof a) => {
@@ -926,11 +934,84 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const membro = cadastro.user.idUsuario;
       const tokenMembro = await entrar(email);
 
-      // O cadastro inicial é pela API. O segundo vínculo prepara a conta de teste multi-organização.
-      await pool.query("INSERT INTO usuarioorganizacao (id_usuario,id_organizacao,cargo) VALUES ($1,$2,'MEMBRO')",
-        [membro, b.organizacao]);
-      await pool.query("INSERT INTO usuariopropriedade (id_usuario,id_propriedade,id_organizacao,cargo) VALUES ($1,$2,$3,'FUNCIONARIO')",
-        [membro, b.propriedade, b.organizacao]);
+      const convites = '/organizacoes/convites';
+      const propriedades = [
+        { idPropriedade: b.propriedade, cargo: Cargo.FUNCIONARIO },
+        { idPropriedade: b2.propriedade, cargo: Cargo.VETERINARIO },
+      ];
+      const emitir = (token: string) => api.post(convites).set('Authorization', token);
+      const aceitar = (id: string, token: string) =>
+        api.post(`${convites}/${id}/aceitar`).set('Authorization', token);
+      const listarConvites = (token: string) => api.get(convites).set('Authorization', token);
+      await emitir(tokenMembro).send({ idUsuario: randomUUID(), propriedades }).expect(403);
+      await emitir(b.token).send({ idUsuario: membro, propriedades: [
+        propriedades[0], { idPropriedade: a.propriedade, cargo: Cargo.FUNCIONARIO },
+      ] }).expect(403);
+      await emitir(b.token).send({ idUsuario: membro, propriedades: [
+        { idPropriedade: b.propriedade, cargo: Cargo.PROPRIETARIO },
+      ] }).expect(400);
+      await emitir(b.token).send({ idUsuario: membro, propriedades: [propriedades[0], propriedades[0]] }).expect(400);
+      await emitir(b.token).send({ idUsuario: randomUUID(), propriedades }).expect(404);
+
+      const { body: vencido } = await emitir(b.token).send({ idUsuario: membro, propriedades }).expect(201);
+      await pool.query('UPDATE propriedade SET deleted_at = now() WHERE id_propriedade = $1', [b2.propriedade]);
+      await aceitar(vencido.idConvite, tokenMembro).expect(403);
+      await api.get('/propriedades/' + b.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(403);
+      await pool.query('UPDATE propriedade SET deleted_at = NULL WHERE id_propriedade = $1', [b2.propriedade]);
+      await pool.query("UPDATE conviteorganizacao SET expira_em = now() - interval '1 second' WHERE id_convite = $1", [vencido.idConvite]);
+      await aceitar(vencido.idConvite, tokenMembro).expect(410);
+      await listarConvites(tokenMembro).expect(200).expect([]);
+      const { body: convite } = await emitir(b.token).send({ idUsuario: membro, propriedades }).expect(201);
+      await emitir(b.token).send({ idUsuario: membro, propriedades }).expect(409);
+      await listarConvites(a.token).expect(200).expect([]);
+      await aceitar(convite.idConvite, a.token).expect(404);
+      await listarConvites(tokenMembro).expect(200).expect(({ body }) => {
+        expect(body).toEqual([expect.objectContaining({
+          idConvite: convite.idConvite, idOrganizacao: b.organizacao, nomeOrganizacao: 'Fazenda-B',
+          propriedades: propriedades.map((item, i) => ({ ...item, nome: i === 0 ? 'Fazenda-B' : 'Fazenda-B2' })),
+        })]);
+      });
+      await api.get('/propriedades/' + b.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(403);
+      const bloqueio = await pool.connect();
+      let esperandoAceite = 0;
+      await bloqueio.query('BEGIN');
+      await bloqueio.query('SELECT 1 FROM usuario WHERE id_usuario = $1 FOR NO KEY UPDATE', [membro]);
+      const requisicoes = Promise.all([aceitar(convite.idConvite, tokenMembro), aceitar(convite.idConvite, tokenMembro)]);
+      try {
+        for (let tentativa = 0; tentativa < 100; tentativa++) {
+          const { rows: [atividade] } = await pool.query(`
+            SELECT count(*)::int AS total FROM pg_stat_activity
+            WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE '%buffs_aceitar_convite%'
+          `, [loginApi]);
+          esperandoAceite = atividade.total;
+          if (esperandoAceite === 2) break;
+          await esperar(20);
+        }
+      } finally {
+        try {
+          await bloqueio.query('ROLLBACK');
+        } finally {
+          bloqueio.release();
+        }
+      }
+      const respostas = await requisicoes;
+      expect(esperandoAceite).toBe(2);
+      expect(respostas.map(r => r.status).sort((x, y) => x - y)).toEqual([200, 409]);
+      expect(respostas.find(r => r.status === 200)?.body).toEqual({ idOrganizacao: b.organizacao });
+      await listarConvites(tokenMembro).expect(200).expect([]);
+      const { rows: cargos } = await pool.query(
+        'SELECT id_propriedade AS "idPropriedade", cargo FROM usuariopropriedade WHERE id_organizacao=$1 AND id_usuario=$2',
+        [b.organizacao, membro],
+      );
+      expect(cargos).toHaveLength(2);
+      expect(cargos).toEqual(expect.arrayContaining(propriedades));
+      await api.get('/propriedades/' + b2.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(200);
+      await api.get('/propriedades/' + b3.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(404);
+
       const sync = '/sync/alertas';
       await api.get(sync).query({ propriedadeId: a.propriedade }).set('Authorization', tokenMembro).expect(400);
       await Promise.all([
@@ -942,14 +1023,19 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
         .set('X-Organizacao-Id', a.organizacao).expect(404);
 
-      await api.delete('/organizacoes/membros/' + membro).set('Authorization', a.token).expect(204);
-      await api.get(sync).query({ propriedadeId: a.propriedade }).set('Authorization', tokenMembro)
-        .set('X-Organizacao-Id', a.organizacao).expect(403);
-      await api.delete('/alertas/' + alertaLocalB).set('Authorization', b.token).expect(204);
-      await api.get(sync).query({ propriedadeId: b.propriedade, updated_at: '2000-01-01T00:00:00.000Z' })
+      await api.delete('/organizacoes/membros/' + membro).set('Authorization', b.token).expect(204);
+      await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(403);
+      await aceitar(convite.idConvite, tokenMembro).expect(409);
+      const { rows: restantes } = await pool.query(
+        'SELECT id_propriedade FROM usuariopropriedade WHERE id_usuario = $1', [membro],
+      );
+      expect(restantes).toEqual([{ id_propriedade: a.propriedade }]);
+      await api.delete('/alertas/' + alertaLocalA).set('Authorization', a.token).expect(204);
+      await api.get(sync).query({ propriedadeId: a.propriedade, updated_at: '2000-01-01T00:00:00.000Z' })
         .set('Authorization', tokenMembro).expect(200)
         .expect(({ body }) => expect(body).toEqual([
-          expect.objectContaining({ idAlerta: alertaLocalB, deletedAt: expect.any(String) }),
+          expect.objectContaining({ idAlerta: alertaLocalA, deletedAt: expect.any(String) }),
         ]));
     } finally {
       await app.close();

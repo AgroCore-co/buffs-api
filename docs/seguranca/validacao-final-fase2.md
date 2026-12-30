@@ -4,7 +4,7 @@ A auditoria rodou em PostgreSQL 17 descartável, com as migrações de autoriza�
 
 ## RLS e permissões efetivas
 
-As 25 tabelas do cenário tinham RLS ativo para o login da API. São 23 tabelas com acesso condicionado ao escopo, um catálogo global e uma tabela legada bloqueada.
+As 25 tabelas do cenário original tinham RLS ativo para o login da API. São 23 tabelas com acesso condicionado ao escopo, um catálogo global e uma tabela legada bloqueada. A migração `0017` acrescentou duas tabelas internas com acesso apenas pelas funções de convite.
 
 | Escopo | Tabelas | Permissões verificadas |
 | --- | --- | --- |
@@ -25,7 +25,7 @@ A auditoria verifica o inventário, os comandos das políticas, os privilégios 
 
 O teste cria duas contas proprietárias, dois endereços e duas propriedades em organizações distintas. Confirma que uma conta não consulta, cria, altera nem exclui alertas da outra. Um funcionário de teste com vínculo nos dois lados alterna a organização em requisições concorrentes e recebe apenas os registros do escopo escolhido. A revogação bloqueia o acesso na requisição seguinte, com o mesmo token, e preserva o outro vínculo. A sincronização entrega o marcador de exclusão somente no escopo autorizado.
 
-O segundo vínculo do funcionário é preparado no banco de teste para exercitar uma conta com dois escopos. O cadastro inicial, a autenticação no backend, as operações de negócio e a revogação são exercitados via HTTP.
+O segundo vínculo do funcionário é criado por convite e aceite pela API. A regressão verifica a disputa pelo mesmo convite, propriedades autorizadas e não incluídas e a revogação na organização convidante com o mesmo token.
 
 O teste HTTP de planilhas envia arquivos XLSX e lê o conteúdo dos arquivos exportados. Ele verifica o bloqueio de importações e exportações entre organizações, permite o mesmo brinco em propriedades distintas e confere o brinco, a contagem e a linha original de cada ocorrência rejeitada na resposta `errors`.
 
@@ -37,7 +37,7 @@ Com o Docker local em execução e as dependências do backend instaladas (`npm 
 npm run test:multitenancy
 ```
 
-O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0016` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
+O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0017` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A auditoria atual inclui as duas tabelas internas de convites. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
 
 Para rodar somente a auditoria e as regressões SQL, use `bash test/seguranca/integridade-e-papel-api-postgres.sh`.
 

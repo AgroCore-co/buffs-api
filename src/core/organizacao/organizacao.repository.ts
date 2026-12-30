@@ -1,9 +1,12 @@
-import { ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
 import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { organizacao, usuarioorganizacao } from '../../database/schema';
+import type { CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
+type PropriedadeConvidada = { idPropriedade: string; cargo: CargoFuncionario };
+type ConviteEmitido = { idConvite: string; idOrganizacao: string; expiraEm: string };
 
 export async function criarOrganizacaoComAdministrador(tx: Transacao, nome: string): Promise<string> {
   const { rows: [nova] } = await tx.execute<{ id: string }>(sql`SELECT buffs_criar_organizacao(${nome}::varchar) AS id`);
@@ -29,6 +32,55 @@ export class OrganizacaoRepository {
       const [nova] = await tx.select().from(organizacao).where(eq(organizacao.idOrganizacao, id));
       return nova;
     });
+  }
+
+  async emitirConvite(idUsuario: string, propriedades: PropriedadeConvidada[]) {
+    const ids = propriedades.map(item => sql`${item.idPropriedade}::uuid`);
+    const cargos = propriedades.map(item => sql`${item.cargo}::varchar`);
+    try {
+      const { rows: [convite] } = await this.database.db.execute<ConviteEmitido>(sql`
+        SELECT id_convite AS "idConvite", id_organizacao AS "idOrganizacao", expira_em AS "expiraEm"
+        FROM buffs_emitir_convite(${idUsuario}::uuid, ARRAY[${sql.join(ids, sql`, `)}]::uuid[],
+          ARRAY[${sql.join(cargos, sql`, `)}]::varchar[])
+      `);
+      return convite;
+    } catch (erro) {
+      this.tratarErroConvite(erro);
+    }
+  }
+
+  async listarConvites() {
+    const { rows } = await this.database.db.execute<ConviteEmitido & {
+      nomeOrganizacao: string;
+      propriedades: Array<PropriedadeConvidada & { nome: string }>;
+    }>(sql`
+      SELECT id_convite AS "idConvite", id_organizacao AS "idOrganizacao", nome_organizacao AS "nomeOrganizacao",
+        expira_em AS "expiraEm", propriedades FROM buffs_listar_convites()
+    `);
+    return rows;
+  }
+
+  async aceitarConvite(idConvite: string) {
+    try {
+      const { rows: [vinculo] } = await this.database.db.execute<{ idOrganizacao: string }>(sql`
+        SELECT buffs_aceitar_convite(${idConvite}::uuid) AS "idOrganizacao"
+      `);
+      return vinculo;
+    } catch (erro) {
+      this.tratarErroConvite(erro);
+    }
+  }
+
+  private tratarErroConvite(erro: unknown): never {
+    const falha = erro as { cause?: { code?: string }; code?: string } | null;
+    switch (falha?.cause?.code ?? falha?.code) {
+      case '22023': throw new BadRequestException('Destinatário, propriedades ou cargos inválidos.');
+      case '42501': throw new ForbiddenException('Sem permissão para este convite ou para as propriedades informadas.');
+      case 'P0002': throw new NotFoundException('Conta ou convite não encontrado.');
+      case 'P0409': throw new ConflictException('Convite já utilizado ou conta com vínculo ou convite pendente.');
+      case 'P0410': throw new GoneException('Convite expirado.');
+      default: throw erro;
+    }
   }
 
   async listarMembros(idOrganizacao: string, solicitante: string) {

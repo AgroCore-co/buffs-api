@@ -14,7 +14,8 @@ DECLARE
     'dadossanitarios','dadoszootecnicos','estoqueleite','industria','materialgenetico','medicacoes','movlote'
   ];
   compartimentadas text[] := ARRAY['endereco','organizacao','propriedade','usuario','usuarioorganizacao','usuariopropriedade'];
-  tabelas text[] := rebanho || operacionais || compartimentadas || ARRAY['raca'];
+  internas text[] := ARRAY['conviteorganizacao','convitepropriedade'];
+  tabelas text[] := rebanho || operacionais || compartimentadas || internas || ARRAY['raca'];
   tabela text;
   relacao oid;
   dono oid;
@@ -27,10 +28,11 @@ DECLARE
   politicas_atuais text[];
   rotina record;
   rotinas_esperadas text[] := ARRAY[
-    'buffs_administra_perfil', 'buffs_autoria_operacao', 'buffs_cargo_organizacao',
+    'buffs_aceitar_convite', 'buffs_administra_perfil', 'buffs_autoria_operacao', 'buffs_cargo_organizacao',
     'buffs_criar_organizacao', 'buffs_criar_perfil_proprietario', 'buffs_edita_endereco',
-    'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade', 'buffs_existe_perfil',
-    'buffs_gere_membros', 'buffs_gere_vinculo_propriedade', 'buffs_le_endereco',
+    'buffs_emitir_convite', 'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade',
+    'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade', 'buffs_le_endereco',
+    'buffs_listar_convites',
     'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
   ];
   rotinas_atuais text[];
@@ -83,9 +85,9 @@ BEGIN
 
     FOREACH privilegio IN ARRAY ARRAY['SELECT','INSERT'] LOOP
       IF has_table_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
-        (tabela <> 'etl_jobs' AND (privilegio = 'SELECT' OR tabela <> 'organizacao'))
+        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR tabela <> 'organizacao'))
         OR has_any_column_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
-        (tabela <> 'etl_jobs' AND (privilegio = 'SELECT' OR tabela <> 'organizacao')) THEN
+        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR tabela <> 'organizacao')) THEN
         RAISE EXCEPTION 'Privilégio % inesperado da API em public.%.', privilegio, tabela;
       END IF;
     END LOOP;
@@ -104,6 +106,8 @@ BEGIN
       WHEN 'usuariopropriedade' THEN ARRAY['cargo']
       WHEN 'organizacao' THEN ARRAY[]::text[]
       WHEN 'etl_jobs' THEN ARRAY[]::text[]
+      WHEN 'conviteorganizacao' THEN ARRAY[]::text[]
+      WHEN 'convitepropriedade' THEN ARRAY[]::text[]
       ELSE NULL
     END;
     IF has_table_privilege(login_api, relacao, 'UPDATE') IS DISTINCT FROM (colunas_update IS NULL) THEN
@@ -118,6 +122,7 @@ BEGIN
 
     politicas_esperadas := CASE
       WHEN tabela = 'raca' THEN ARRAY[]::text[]
+      WHEN tabela = ANY(internas) THEN ARRAY[]::text[]
       WHEN tabela = 'etl_jobs' THEN ARRAY['buffs_api_bloqueia_etl:*']
       WHEN tabela = ANY(rebanho) THEN ARRAY['buffs_api_escopo_rebanho:*']
       WHEN tabela = ANY(operacionais) THEN ARRAY['buffs_api_escopo_propriedade:*']
@@ -135,11 +140,19 @@ BEGIN
     ) OR (
       SELECT count(*) FROM pg_policy
       WHERE polrelid = relacao AND polpermissive AND polname = 'buffs_api_operacao' AND polcmd = '*'
-    ) <> (CASE WHEN tabela = 'etl_jobs' THEN 0 ELSE 1 END) OR EXISTS (
+    ) <> (CASE WHEN tabela = 'etl_jobs' OR tabela = ANY(internas) THEN 0 ELSE 1 END) OR EXISTS (
       SELECT FROM pg_policy WHERE polrelid = relacao AND polpermissive
-        AND (tabela = 'etl_jobs' OR polname <> 'buffs_api_operacao')
+        AND (tabela = 'etl_jobs' OR tabela = ANY(internas) OR polname <> 'buffs_api_operacao')
     ) THEN
       RAISE EXCEPTION 'Políticas fora da configuração esperada em public.%.', tabela;
+    END IF;
+  END LOOP;
+
+  FOR papel IN SELECT rolname FROM pg_roles
+    WHERE rolname IN ('buffs_api','anon','authenticated','authenticator','service_role') OR rolname = login_api
+  LOOP
+    IF has_function_privilege(papel, 'public.buffs_validar_escopo_convite(uuid, uuid, uuid[], varchar[])', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Papel % pode executar a função interna dos convites.', papel;
     END IF;
   END LOOP;
 
@@ -176,7 +189,7 @@ BEGIN
     IF NOT row_security_active(tabela.oid) THEN
       RAISE EXCEPTION 'RLS inativo para o login em public.%.', tabela.relname;
     END IF;
-    IF tabela.relname NOT IN ('etl_jobs','raca') THEN
+    IF tabela.relname NOT IN ('etl_jobs','raca','conviteorganizacao','convitepropriedade') THEN
       EXECUTE format('SELECT count(*) FROM public.%I', tabela.relname) INTO total;
       IF total <> 0 THEN
         RAISE EXCEPTION 'public.% expôs % linhas sem contexto.', tabela.relname, total;
@@ -187,7 +200,9 @@ END
 $$;
 
 SELECT c.relname AS tabela,
-  CASE c.relname WHEN 'raca' THEN 'catálogo global' WHEN 'etl_jobs' THEN 'bloqueado' ELSE 'escopo autorizado' END AS escopo,
+  CASE WHEN c.relname = 'raca' THEN 'catálogo global' WHEN c.relname = 'etl_jobs' THEN 'bloqueado'
+       WHEN c.relname IN ('conviteorganizacao','convitepropriedade') THEN 'apenas por função'
+       ELSE 'escopo autorizado' END AS escopo,
   row_security_active(c.oid) AS rls_ativo,
   has_table_privilege(current_user, c.oid, 'SELECT') AS leitura,
   has_table_privilege(current_user, c.oid, 'INSERT') AS insercao,

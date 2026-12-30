@@ -829,6 +829,14 @@ echo 'Regressões de perfis, catálogo global e bloqueio do ETL aprovadas.'
 
 # A tabela fora da lista serviu como controle negativo da migração 0006.
 "${psql[@]}" -c 'DROP TABLE public.fora_da_lista'
+"${psql[@]}" < "$root/drizzle/0015_desempenho-rebanho-sincronizacao.sql"
+"${psql[@]}" <<'SQL'
+ALTER TABLE dadossanitarios ADD COLUMN necessita_retorno boolean, ADD COLUMN dt_retorno timestamptz, ADD COLUMN deleted_at timestamptz;
+ALTER TABLE alertas ADD COLUMN visto boolean, ADD COLUMN tipo_evento_origem varchar, ADD COLUMN nicho varchar,
+  ADD COLUMN id_evento_origem uuid, ADD COLUMN deleted_at timestamptz;
+SQL
+"${psql[@]}" < "$root/drizzle/0016_desempenho-jobs-alertas-maturidade.sql"
+"${psql[@]}" < "$root/drizzle/0017_convites-organizacao.sql"
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 
@@ -839,24 +847,17 @@ if diagnostico="$("${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fa
   exit 1
 fi
 "${psql[@]}" -c 'REVOKE SELECT (id_raca) ON public.raca FROM legado'
-"${psql[@]}" -c 'DROP POLICY buffs_api_escopo_propriedade ON public.alertas'
+"${psql[@]}" -c 'DROP POLICY buffs_api_escopo_propriedade ON public.movlote'
 if diagnostico="$("${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" 2>&1)" ||
-   [[ "$diagnostico" != *"Políticas fora da configuração esperada em public.alertas."* ]]; then
+   [[ "$diagnostico" != *"Políticas fora da configuração esperada em public.movlote."* ]]; then
   echo 'A auditoria deveria identificar a falta de uma política restritiva.' >&2
   exit 1
 fi
 "${psql[@]}" <<'SQL'
-CREATE POLICY buffs_api_escopo_propriedade ON public.alertas AS RESTRICTIVE TO buffs_api
+CREATE POLICY buffs_api_escopo_propriedade ON public.movlote AS RESTRICTIVE TO buffs_api
 USING (public.buffs_acesso_propriedade(id_propriedade))
 WITH CHECK (public.buffs_acesso_propriedade(id_propriedade));
 SQL
-"${psql[@]}" < "$root/drizzle/0015_desempenho-rebanho-sincronizacao.sql"
-"${psql[@]}" <<'SQL'
-ALTER TABLE dadossanitarios ADD COLUMN necessita_retorno boolean, ADD COLUMN dt_retorno timestamptz, ADD COLUMN deleted_at timestamptz;
-ALTER TABLE alertas ADD COLUMN visto boolean, ADD COLUMN tipo_evento_origem varchar, ADD COLUMN nicho varchar,
-  ADD COLUMN id_evento_origem uuid, ADD COLUMN deleted_at timestamptz;
-SQL
-"${psql[@]}" < "$root/drizzle/0016_desempenho-jobs-alertas-maturidade.sql"
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql" >/dev/null
 echo 'Auditoria final de RLS e permissões aprovada, incluindo os controles negativos.'
 
