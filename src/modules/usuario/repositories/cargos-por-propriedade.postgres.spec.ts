@@ -1017,11 +1017,19 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         ],
       });
 
+      await pool.query(`
+        INSERT INTO bufalo (id_propriedade, nome, brinco, deleted_at)
+        SELECT $1, 'Animal ' || numero, 'P-' || numero, CASE WHEN numero = 1002 THEN now() END
+        FROM generate_series(1, 1002) numero
+      `, [fazendaA]);
+
       const lerExportacao = async (propriedade: string, token: string, organizacao: string) => {
-        const { body: arquivo } = await exportar(propriedade, token, organizacao).responseType('blob')
+        const { body: arquivo, headers } = await exportar(propriedade, token, organizacao).responseType('blob')
           .expect(200)
           .expect('Content-Type', mimeXlsx)
+          .expect('Content-Disposition', 'attachment; filename="bufalos.xlsx"')
           .expect('Cache-Control', 'private, no-store');
+        expect(Number(headers['content-length'])).toBe(arquivo.length);
         const workbook = new ExcelJS.Workbook();
         await workbook.xlsx.load(arquivo);
         const [aba] = workbook.worksheets;
@@ -1032,10 +1040,15 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         });
         return linhas.sort();
       };
-      expect(await lerExportacao(fazendaA, tokenA, orgA))
-        .toEqual([['Cadastro A', 'CAD-001'], ['Novo A', 'COM-001'], ['Outro A', 'NOV-001']]);
-      expect(await lerExportacao(fazendaB, tokenB, orgB))
-        .toEqual([['Cadastro B', 'CAD-002'], ['Novo B', 'COM-001']]);
+      const [arquivoA, arquivoB] = await Promise.all([
+        lerExportacao(fazendaA, tokenA, orgA),
+        lerExportacao(fazendaB, tokenB, orgB),
+      ]);
+      const animaisPaginados = Array.from({ length: 1001 }, (_, i) => ['Animal ' + (i + 1), 'P-' + (i + 1)]);
+      expect(arquivoA).toEqual([
+        ['Cadastro A', 'CAD-001'], ['Novo A', 'COM-001'], ['Outro A', 'NOV-001'], ...animaisPaginados,
+      ].sort());
+      expect(arquivoB).toEqual([['Cadastro B', 'CAD-002'], ['Novo B', 'COM-001']]);
     } finally {
       await app.close();
     }

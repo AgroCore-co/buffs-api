@@ -1,4 +1,7 @@
 import { randomUUID } from 'crypto';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Pool } from 'pg';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import { LactacaoRepositoryDrizzle } from '../producao/lactacao/repositories/lactacao.repository.drizzle';
@@ -77,12 +80,19 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     expect(await bufalos.findByPropriedade(a, '2026-01-01')).toMatchObject([{ idBufalo: animalA, idPai: null, idGrupo: null }]);
 
     const planilhas = new BufalosPlanilhaService(db, {} as any, { validatePropriedadeAccess: jest.fn() } as any, { getUserId: async () => 'usuario' } as any);
-    const workbook = new Workbook();
-    await workbook.xlsx.load(await planilhas.exportar(a, { sub: 'auth' }) as any);
-    const [aba] = workbook.worksheets;
-    expect(aba.rowCount).toBe(2);
-    expect(aba.getRow(2).getCell(2).value).toBe('BR-01');
-    expect(aba.getRow(2).getCell(8).value).toBeNull();
-    expect(aba.getRow(2).getCell(9).value).toBeNull();
+    const diretorio = await mkdtemp(join(tmpdir(), 'teste-planilha-'));
+    try {
+      const workbook = new Workbook();
+      const arquivo = join(diretorio, 'bufalos.xlsx');
+      await planilhas.exportar(a, { sub: 'auth' }, arquivo);
+      await workbook.xlsx.readFile(arquivo);
+      const [aba] = workbook.worksheets;
+      expect(aba.rowCount).toBe(2);
+      expect(aba.getRow(2).getCell(2).value).toBe('BR-01');
+      expect(aba.getRow(2).getCell(8).value).toBeNull();
+      expect(aba.getRow(2).getCell(9).value).toBeNull();
+    } finally {
+      await rm(diretorio, { recursive: true, force: true });
+    }
   });
 });

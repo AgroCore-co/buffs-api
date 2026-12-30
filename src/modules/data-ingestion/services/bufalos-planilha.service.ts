@@ -1,8 +1,10 @@
 import { HttpException, HttpStatus, Injectable } from '@nestjs/common';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull } from 'drizzle-orm';
 import * as ExcelJS from 'exceljs';
+import { createWriteStream } from 'node:fs';
+import { finished } from 'node:stream/promises';
 import { DatabaseService } from '../../../core/database/database.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { bufalo, grupo, materialgenetico } from '../../../database/schema';
@@ -42,6 +44,7 @@ const propriedadesBanco: Record<string, string> = {
   id_pai_semen: 'idPaiSemen',
   id_mae_ovulo: 'idMaeOvulo',
 };
+const TAMANHO_PAGINA_EXPORTACAO = 1000;
 
 class BrincoDuplicadoError extends Error {
   constructor(
@@ -177,17 +180,44 @@ export class BufalosPlanilhaService {
     return resultado;
   }
 
-  async exportar(propriedadeId: string, user: any): Promise<Buffer> {
+  async exportar(propriedadeId: string, user: any, arquivo: string, sinal?: AbortSignal): Promise<void> {
     await this.autorizar(propriedadeId, user);
-    const animais = await this.database.db.query.bufalo.findMany({ where: and(eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt)) });
-    const workbook = new ExcelJS.Workbook();
-    const sheet = workbook.addWorksheet('Búfalos');
-    sheet.addRow([...colunas]);
-    const registros = await limitarReferenciasRebanho(this.database.db, animais, propriedadeId);
-    for (const animal of registros) {
-      const registro = animal as unknown as Record<string, any>;
-      sheet.addRow(colunas.map((c) => registro[propriedadesBanco[c] ?? c] ?? null));
+    sinal?.throwIfAborted();
+    const destino = createWriteStream(arquivo, { flags: 'wx', mode: 0o600, signal: sinal });
+    const fechamento = finished(destino);
+    // A escrita pode falhar durante uma consulta. O erro é verificado antes de avançar a página.
+    void fechamento.catch(() => undefined);
+    try {
+      const workbook = new ExcelJS.stream.xlsx.WorkbookWriter({ stream: destino });
+      const sheet = workbook.addWorksheet('Búfalos');
+      sheet.addRow([...colunas]).commit();
+
+      await this.database.db.transaction(async (tx) => {
+        let cursor: string | undefined;
+        for (;;) {
+          sinal?.throwIfAborted();
+          if (destino.errored) throw destino.errored;
+          const animais = await tx.query.bufalo.findMany({
+            where: and(eq(bufalo.idPropriedade, propriedadeId), isNull(bufalo.deletedAt),
+              cursor ? gt(bufalo.idBufalo, cursor) : undefined),
+            orderBy: [asc(bufalo.idBufalo)],
+            limit: TAMANHO_PAGINA_EXPORTACAO,
+          });
+          const registros = await limitarReferenciasRebanho(tx, animais, propriedadeId);
+          for (const animal of registros) {
+            const registro = animal as Record<string, ExcelJS.CellValue>;
+            sheet.addRow(colunas.map((c) => registro[propriedadesBanco[c] ?? c] ?? null)).commit();
+          }
+          if (animais.length < TAMANHO_PAGINA_EXPORTACAO) break;
+          cursor = animais[animais.length - 1].idBufalo;
+        }
+      }, { isolationLevel: 'repeatable read', accessMode: 'read only' });
+
+      if (destino.errored) throw destino.errored;
+      await Promise.all([workbook.commit(), fechamento]);
+    } finally {
+      destino.destroy();
+      await fechamento.catch(() => undefined);
     }
-    return Buffer.from(await workbook.xlsx.writeBuffer());
   }
 }

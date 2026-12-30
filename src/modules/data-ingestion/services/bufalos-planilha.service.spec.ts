@@ -1,4 +1,7 @@
 import * as ExcelJS from 'exceljs';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { BufalosPlanilhaService } from './bufalos-planilha.service';
 
 describe('planilha de búfalos', () => {
@@ -29,23 +32,30 @@ describe('planilha de búfalos', () => {
       .fn()
       .mockResolvedValueOnce([{ nome: 'Luna', brinco: 'B10', sexo: 'F', brincoOriginal: 'B01' }])
       .mockResolvedValueOnce([]);
-    const db = { db: { query: { bufalo: { findMany } } } };
+    const consulta = { query: { bufalo: { findMany } } };
+    const db = { db: { ...consulta, transaction: async (executar: (tx: typeof consulta) => Promise<void>) => executar(consulta) } };
     const animais = { create: jest.fn().mockResolvedValue({}) };
     const validator = { validateFile: jest.fn(), validatePropriedadeAccess: jest.fn(), checkRateLimit: jest.fn() };
     const auth = { getUserId: jest.fn().mockResolvedValue('u') };
     const service = new BufalosPlanilhaService(db as any, animais as any, validator as any, auth as any);
-    const buffer = await service.exportar(id, {});
-    const result = await service.importar(id, {}, { buffer } as any);
-    expect(result.imported).toBe(1);
-    expect(animais.create.mock.calls[0][0]).toMatchObject({ nome: 'Luna', brinco: 'B10', brinco_original: 'B01', sexo: 'F' });
+    const diretorio = await mkdtemp(join(tmpdir(), 'teste-planilha-'));
+    try {
+      const arquivo = join(diretorio, 'bufalos.xlsx');
+      await service.exportar(id, {}, arquivo);
+      const result = await service.importar(id, {}, { buffer: await readFile(arquivo) } as any);
+      expect(result.imported).toBe(1);
+      expect(animais.create.mock.calls[0][0]).toMatchObject({ nome: 'Luna', brinco: 'B10', brinco_original: 'B01', sexo: 'F' });
+    } finally {
+      await rm(diretorio, { recursive: true, force: true });
+    }
   });
 
   it('nega acesso antes de ler ou gravar registros', async () => {
     const validator = { validatePropriedadeAccess: jest.fn().mockRejectedValue(new Error('Acesso negado')) };
-    const db = { db: { query: { bufalo: { findMany: jest.fn() } } } };
+    const db = { db: { transaction: jest.fn() } };
     const service = new BufalosPlanilhaService(db as any, {} as any, validator as any, { getUserId: jest.fn().mockResolvedValue('u') } as any);
-    await expect(service.exportar('outra', {})).rejects.toThrow('Acesso negado');
-    expect(db.db.query.bufalo.findMany).not.toHaveBeenCalled();
+    await expect(service.exportar('outra', {}, '')).rejects.toThrow('Acesso negado');
+    expect(db.db.transaction).not.toHaveBeenCalled();
   });
 
   it('rejeita referência a grupo de outra propriedade', async () => {
