@@ -6,7 +6,7 @@ import { Cargo } from '../usuario/enums/cargo.enum';
 describe('Cadastro de funcionário por propriedade', () => {
   const signUp = jest.fn();
   const deleteUser = jest.fn();
-  const usuarios = { existePorEmail: jest.fn(), existePorEmailOuAuthId: jest.fn(), buscarPorAuthId: jest.fn() };
+  const usuarios = { existePorEmail: jest.fn(), existePorEmailOuAuthId: jest.fn() };
   const vinculos = { criarFuncionario: jest.fn() };
   const auth = { getUserId: jest.fn(), exigirCargoNaPropriedade: jest.fn() };
   const service = new AuthFacadeService(
@@ -63,5 +63,13 @@ describe('Cadastro de funcionário por propriedade', () => {
     vinculos.criarFuncionario.mockRejectedValue(new Error('falha na transação'));
     await expect(service.registerFuncionario(dto, 'auth')).rejects.toThrow('falha na transação');
     expect(deleteUser).toHaveBeenCalledWith('auth-novo');
+  });
+
+  it('preserva a conta quando uma requisição concorrente já gravou o perfil', async () => {
+    usuarios.existePorEmailOuAuthId.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    vinculos.criarFuncionario.mockRejectedValue(new Error('conflito na transação'));
+    await expect(service.registerFuncionario(dto, 'auth')).rejects.toThrow('conflito na transação');
+    expect(usuarios.existePorEmailOuAuthId).toHaveBeenLastCalledWith(null, 'auth-novo');
+    expect(deleteUser).not.toHaveBeenCalled();
   });
 });

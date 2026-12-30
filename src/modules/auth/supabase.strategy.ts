@@ -34,9 +34,9 @@ export class SupabaseStrategy extends PassportStrategy(Strategy, 'jwt') {
       throw new UnauthorizedException('Token inválido');
     }
 
-    let usuario: Awaited<ReturnType<UsuarioRepositoryDrizzle['buscarPorAuthId']>>;
+    let usuario: Awaited<ReturnType<UsuarioRepositoryDrizzle['resolverIdentidade']>>;
     try {
-      usuario = await this.usuarioRepository.buscarPorAuthId(payload.sub);
+      usuario = await this.usuarioRepository.resolverIdentidade(payload.sub);
     } catch (err) {
       this.logger.logError(err, {
         module: 'Auth',

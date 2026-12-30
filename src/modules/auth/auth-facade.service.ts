@@ -55,6 +55,11 @@ export class AuthFacadeService {
       throw new BadRequestException(error.message || 'Erro ao criar conta de autenticação');
     }
 
+    if (!authResult.user.id || !authResult.user.identities?.length ||
+      await this.usuarioRepository.existePorEmailOuAuthId(dto.email, authResult.user.id)) {
+      throw new ConflictException('Não foi possível criar uma nova identidade para este email.');
+    }
+
     // 3. Criar perfil no banco (rollback automático se falhar)
     try {
       const perfil = await this.usuarioRepository.criar(
@@ -88,8 +93,11 @@ export class AuthFacadeService {
       });
 
       try {
-        await this.supabaseService.getAdminClient().auth.admin.deleteUser(authResult.user.id);
-        this.logger.log('[AuthFacade] Rollback: conta de autenticação deletada', { authId: authResult.user.id });
+        if (!await this.usuarioRepository.existePorEmailOuAuthId(null, authResult.user.id)) {
+          const { error: falha } = await this.supabaseService.getAdminClient().auth.admin.deleteUser(authResult.user.id);
+          if (falha) throw falha;
+          this.logger.log('[AuthFacade] Rollback: conta de autenticação deletada', { authId: authResult.user.id });
+        }
       } catch (rollbackError) {
         this.logger.logError(rollbackError, {
           module: 'AuthFacade',
@@ -137,7 +145,7 @@ export class AuthFacadeService {
       // Um conflito concorrente pode ter persistido o perfil desta mesma identidade.
       // Nesse caso a conta de autenticação continua associada ao cadastro vencedor.
       try {
-        if (!await this.usuarioRepository.buscarPorAuthId(user.id)) {
+        if (!await this.usuarioRepository.existePorEmailOuAuthId(null, user.id)) {
           const { error: falha } = await this.supabaseService.getAdminClient().auth.admin.deleteUser(user.id);
           if (falha) throw falha;
         }

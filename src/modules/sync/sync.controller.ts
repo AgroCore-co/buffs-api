@@ -1,6 +1,7 @@
 import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { User } from '../auth/decorators/user.decorator';
+import { ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
 import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
 import { SyncPaginationDto } from './dto';
 import { SyncService } from './sync.service';
@@ -67,6 +68,7 @@ export class SyncController {
   }
 
   @Get('racas')
+  @ForaDoEscopoOrganizacao()
   @ApiOperation({ summary: 'Sincroniza racas para uso offline (offline-first)' })
   getRacas(@Query('updated_at') updatedAt?: string) {
     return this.syncService.getRacas(updatedAt);

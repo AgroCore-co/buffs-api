@@ -1,9 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, inArray, or, sql } from 'drizzle-orm';
+import { eq, inArray, sql } from 'drizzle-orm';
 import { usuario, endereco } from '../../../database/schema';
 import { CreateUsuarioDto, UpdateUsuarioDto } from '../dto';
-import { Cargo } from '../enums/cargo.enum';
 
 const usuarioComEnderecoSelect = {
   usuario: {
@@ -49,17 +48,21 @@ export class UsuarioRepositoryDrizzle {
    * Cria um novo usuário (perfil PROPRIETARIO)
    */
   async criar(createUsuarioDto: CreateUsuarioDto, email: string, authId: string) {
-    const data = {
-      authId,
-      nome: createUsuarioDto.nome,
-      telefone: createUsuarioDto.telefone,
-      email,
-      cargo: Cargo.PROPRIETARIO,
-      idEndereco: createUsuarioDto.idEndereco,
-    };
-
-    const [novoUsuario] = await this.db.db.insert(usuario).values(data).returning();
+    const { rows: [novoUsuario] } = await this.db.db.execute<typeof usuario.$inferSelect>(sql`
+      SELECT id_usuario AS "idUsuario", auth_id AS "authId", nome, telefone, email, cargo,
+        id_endereco AS "idEndereco", created_at::text AS "createdAt", updated_at::text AS "updatedAt"
+      FROM buffs_criar_perfil_proprietario(${authId}::varchar, ${createUsuarioDto.nome}::varchar,
+        ${email}::varchar, ${createUsuarioDto.telefone ?? null}::varchar)
+    `);
+    if (!novoUsuario?.idUsuario) throw new Error('O perfil de proprietário não foi criado.');
     return novoUsuario;
+  }
+
+  async resolverIdentidade(authId: string) {
+    const { rows: [perfil] } = await this.db.db.execute<{ idUsuario: string; cargo: string | null; nome: string }>(
+      sql`SELECT id_usuario AS "idUsuario", cargo, nome FROM buffs_resolver_identidade(${authId}::varchar)`,
+    );
+    return perfil ?? null;
   }
 
   /**
@@ -111,26 +114,15 @@ export class UsuarioRepositoryDrizzle {
     return this.montarUsuarioComEndereco(resultado[0]);
   }
 
-  /**
-   * Verifica se já existe usuário com email ou auth_id
-   */
-  async existePorEmailOuAuthId(email: string, authId: string) {
-    const resultado = await this.db.db
-      .select({ id_usuario: usuario.idUsuario })
-      .from(usuario)
-      .where(or(eq(usuario.email, email), eq(usuario.authId, authId)))
-      .limit(1);
-
-    return resultado.length > 0 ? resultado[0] : null;
+  async existePorEmailOuAuthId(email: string | null, authId: string | null) {
+    const { rows: [resultado] } = await this.db.db.execute<{ existe: boolean }>(
+      sql`SELECT buffs_existe_perfil(${email}::varchar, ${authId}::varchar) AS existe`,
+    );
+    return resultado.existe;
   }
 
-  /**
-   * Verifica se já existe usuário com email
-   */
-  async existePorEmail(email: string) {
-    const resultado = await this.db.db.select({ id_usuario: usuario.idUsuario }).from(usuario).where(eq(usuario.email, email)).limit(1);
-
-    return resultado.length > 0 ? resultado[0] : null;
+  existePorEmail(email: string) {
+    return this.existePorEmailOuAuthId(email, null);
   }
 
   /**

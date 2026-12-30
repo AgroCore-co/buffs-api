@@ -12,8 +12,10 @@ export class DashboardPropertyAccessGuard implements CanActivate {
     const request = context.switchToHttp().getRequest();
     const propriedadeId = request.params.id_propriedade;
     if (!propriedadeId) throw new NotFoundException('Propriedade não informada.');
-    const userId = await this.authHelper.getUserId(request.user);
-    const autorizar = () => this.authHelper.validatePropriedadeAccess(userId, propriedadeId);
+    const autorizar = async () => {
+      const userId = await this.authHelper.getUserId(request.user);
+      await this.authHelper.validatePropriedadeAccess(userId, propriedadeId);
+    };
     if (request.organizacao) {
       await contextoOrganizacao.run(request.organizacao, () => this.database.executarComoUsuario(request.organizacao, autorizar));
     } else {

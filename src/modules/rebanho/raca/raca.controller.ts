@@ -3,10 +3,12 @@ import { RacaService } from './raca.service';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { CreateRacaDto, UpdateRacaDto } from './dto';
 import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse, ApiParam } from '@nestjs/swagger';
+import { ForaDoEscopoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 
 @ApiBearerAuth('JWT-auth')
 @UseGuards(SupabaseAuthGuard)
+@ForaDoEscopoOrganizacao()
 @ApiTags('Rebanho - Raças')
 @Controller('racas')
 export class RacaController {

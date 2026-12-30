@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, and, inArray, isNull } from 'drizzle-orm';
+import { eq, and, inArray, isNull, sql } from 'drizzle-orm';
 import { usuariopropriedade, propriedade, usuario, endereco, usuarioorganizacao } from '../../../database/schema';
 
 import { contextoOrganizacao } from '../../../core/organizacao/contexto-organizacao';
@@ -52,9 +53,13 @@ export class UsuarioPropriedadeRepositoryDrizzle {
           .where(and(eq(endereco.idEndereco, dados.idEndereco), isNull(endereco.deletedAt))) : [];
         if (!valido) throw new BadRequestException('Endereço indisponível para a propriedade do cadastro.');
       }
-      const [perfil] = await tx.insert(usuario).values({ ...dados, cargo }).returning();
-      await tx.insert(usuarioorganizacao).values({ idUsuario: perfil.idUsuario, idOrganizacao, cargo: 'MEMBRO' });
-      await tx.insert(usuariopropriedade).values({ idUsuario: perfil.idUsuario, idPropriedade, idOrganizacao, cargo });
+      const idUsuario = randomUUID();
+      await tx.execute(sql`SELECT set_config('buffs.cadastro_propriedade_id', ${idPropriedade}, true)`);
+      await tx.insert(usuario).values({ ...dados, idUsuario, cargo });
+      await tx.insert(usuarioorganizacao).values({ idUsuario, idOrganizacao, cargo: 'MEMBRO' });
+      await tx.insert(usuariopropriedade).values({ idUsuario, idPropriedade, idOrganizacao, cargo });
+      const [perfil] = await tx.select().from(usuario).where(eq(usuario.idUsuario, idUsuario));
+      if (!perfil) throw new NotFoundException('Não foi possível consultar o perfil cadastrado.');
       return perfil;
     });
   }

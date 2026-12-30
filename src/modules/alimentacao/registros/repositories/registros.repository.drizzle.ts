@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
-import { eq, desc, count, and, isNull } from 'drizzle-orm';
+import { eq, desc, count, and, isNull, sql } from 'drizzle-orm';
 import { alimregistro, alimentacaodef, grupo } from 'src/database/schema';
 import { CreateRegistroAlimentacaoDto } from '../dto/create-registro.dto';
 import { UpdateRegistroAlimentacaoDto } from '../dto/update-registro.dto';
@@ -113,11 +113,9 @@ export class RegistrosRepositoryDrizzle {
               nomeGrupo: true,
             },
           },
-          usuario: {
-            columns: {
-              nome: true,
-            },
-          },
+        },
+        extras: {
+          usuario: sql<{ nome: string } | null>`buffs_autoria_operacao('alimentacao', ${alimregistro.idRegistro})`.as('usuario'),
         },
         orderBy: [desc(alimregistro.dtRegistro), desc(alimregistro.createdAt)],
         limit,

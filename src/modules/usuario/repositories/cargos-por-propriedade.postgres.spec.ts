@@ -44,7 +44,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   const estoqueB = randomUUID(), retiradaB = randomUUID();
   const industriaB = randomUUID(), definicaoB = randomUUID(), registroB = randomUUID(), grupoB = randomUUID();
   const alertaA = randomUUID(), alertaB = randomUUID(), movimentoB = randomUUID();
-  const loteB = randomUUID(), loteRemovidoB = randomUUID();
+  const loteB = randomUUID(), loteRemovidoB = randomUUID(), racaGlobal = randomUUID();
 
   beforeAll(async () => {
     admin = new Pool({ connectionString: url });
@@ -83,6 +83,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         status varchar, qtd_max integer, descricao varchar,
         created_at timestamptz, updated_at timestamptz, deleted_at timestamptz
       );
+      CREATE TABLE etl_jobs (id uuid PRIMARY KEY);
       CREATE TABLE usuariopropriedade (
         id_usuario uuid REFERENCES usuario, id_propriedade uuid REFERENCES propriedade,
         created_at timestamptz, PRIMARY KEY (id_usuario, id_propriedade)
@@ -94,7 +95,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     ];
     for (const tabela of [
       schema.bufalo, schema.dadosreproducao, schema.materialgenetico, schema.dadossanitarios,
-      schema.medicacoes, schema.dadoszootecnicos, ...tabelasOperacionais,
+      schema.medicacoes, schema.dadoszootecnicos, schema.raca, ...tabelasOperacionais,
     ]) {
       const { name, columns } = getTableConfig(tabela);
       const ddl = columns.map(coluna => '"' + coluna.name + '" ' + coluna.getSQLType()).join(', ');
@@ -127,7 +128,13 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoOrganizacoes);
     await pool.query(`
       GRANT USAGE ON SCHEMA "${namespace}" TO buffs_api, anon, authenticated;
-      GRANT SELECT, INSERT ON usuario TO buffs_api;
+      GRANT SELECT, INSERT, UPDATE ON usuario TO buffs_api;
+      ALTER TABLE usuario ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY buffs_api_operacao ON usuario TO buffs_api USING (true) WITH CHECK (true);
+      GRANT SELECT, INSERT, UPDATE ON raca TO buffs_api;
+      ALTER TABLE raca ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY buffs_api_operacao ON raca TO buffs_api USING (true) WITH CHECK (true);
+      GRANT SELECT (id) ON etl_jobs TO buffs_api;
       GRANT SELECT, INSERT, UPDATE, DELETE ON usuariopropriedade TO buffs_api;
       ALTER TABLE usuariopropriedade ENABLE ROW LEVEL SECURITY;
       CREATE POLICY buffs_api_operacao ON usuariopropriedade TO buffs_api USING (true) WITH CHECK (true);
@@ -193,6 +200,12 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoAlertasMovLote);
     const migracaoPropriedades = readFileSync('drizzle/0013_rls-propriedades-enderecos-vinculos.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoPropriedades);
+    const migracaoPerfis = readFileSync('drizzle/0014_rls-perfis-catalogo-etl.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoPerfis);
+    await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
+    await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
+    await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
+    await pool.query("INSERT INTO raca (id_raca,nome) VALUES ($1,'Murrah')", [racaGlobal]);
     urlApi = new URL(url!);
     urlApi.searchParams.set('options', '-c search_path=' + namespace + ' -c role=buffs_api');
     const db = { db: drizzle(pool, { schema }) } as any;
@@ -245,11 +258,16 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     const cliente = await pool.connect();
     try {
       await cliente.query('SET ROLE buffs_api');
-      for (const tabela of ['organizacao', 'usuarioorganizacao', 'usuariopropriedade', 'propriedade', 'endereco']) {
+      for (const tabela of ['organizacao', 'usuarioorganizacao', 'usuariopropriedade', 'propriedade', 'endereco', 'usuario']) {
         expect((await cliente.query('SELECT * FROM ' + tabela)).rowCount).toBe(0);
       }
+      expect((await cliente.query('SELECT id_raca FROM raca')).rows).toEqual([{ id_raca: racaGlobal }]);
+      await expect(cliente.query('SELECT id FROM etl_jobs')).rejects.toMatchObject({ code: '42501' });
+      await expect(cliente.query('INSERT INTO etl_jobs VALUES (gen_random_uuid())')).rejects.toMatchObject({ code: '42501' });
       for (const papel of ['anon', 'authenticated']) {
         await cliente.query('SET ROLE ' + papel);
+        await expect(cliente.query('SELECT * FROM raca')).rejects.toMatchObject({ code: '42501' });
+        await expect(cliente.query('SELECT * FROM etl_jobs')).rejects.toMatchObject({ code: '42501' });
         await expect(cliente.query('SELECT * FROM usuarioorganizacao')).rejects.toMatchObject({ code: '42501' });
         await expect(cliente.query('SELECT * FROM buffs_propriedades_para_jobs()')).rejects.toMatchObject({ code: '42501' });
         await expect(cliente.query("SELECT buffs_criar_organizacao('Indevida')")).rejects.toMatchObject({ code: '42501' });
@@ -284,11 +302,17 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
   it('aplica o escopo validado pelo guard na API com o papel restrito', async () => {
     const segredo = 'segredo-local-de-teste';
     const authIdNovo = randomUUID();
+    const authIdFuncionario = randomUUID();
     const modulo = await Test.createTestingModule({ imports: [AppModule] })
       .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
       .overrideProvider(SupabaseService).useValue({
         createAuthClient: () => ({
-          auth: { signUp: async () => ({ data: { user: { id: authIdNovo }, session: null }, error: null }) },
+          auth: {
+            signUp: async ({ email }: { email: string }) => ({
+              data: { user: { id: email.startsWith('funcionario') ? authIdFuncionario : authIdNovo, identities: [{}] }, session: null },
+              error: null,
+            }),
+          },
         }),
       })
       .compile();
@@ -328,11 +352,41 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await api.get(registros).set('Authorization', bearer).set('X-Organizacao-Id', orgB).expect(200);
       await api.get(registros).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(404);
 
+      const terceiro = 'Bearer ' + sign({ sub: 'auth-funcionario' }, segredo);
+      await api.get('/racas').expect(401);
+      await api.get('/usuarios/' + donoB).set('Authorization', terceiro).set('X-Organizacao-Id', orgB).expect(404);
+      await api.get(registros).set('Authorization', terceiro).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body.data[0].usuario).toEqual({ nome: 'Proprietário B' }));
+      await api.get('/ordenhas/bufala/' + animalB).set('Authorization', terceiro).set('X-Organizacao-Id', orgB).expect(200)
+        .expect(({ body }) => expect(body.data).toContainEqual(expect.objectContaining({
+          idLact: ordenhaB, usuario: { idUsuario: donoB, nome: 'Proprietário B' },
+        })));
+      await api.get('/racas').set('Authorization', terceiro).expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idRaca: racaGlobal })]));
+      await api.get('/sync/racas').set('Authorization', terceiro).expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idRaca: racaGlobal })]));
+      await api.get('/data-ingestion/jobs/' + randomUUID()).set('Authorization', terceiro).expect(404);
+      await api.post('/propriedades/' + fazendaB + '/data-ingestion/leite').set('Authorization', terceiro).expect(404);
+
+      const { body: funcionarioCriado } = await api.post('/auth/signup-funcionario')
+        .set('Authorization', bearer).set('X-Organizacao-Id', orgA)
+        .send({ email: 'funcionario@teste.example', nome: 'Funcionário A', password: 'senha-local', cargo: Cargo.FUNCIONARIO, idPropriedade: fazendaA })
+        .expect(201);
+      const idFuncionarioNovo: string = funcionarioCriado.user.idUsuario;
+      await api.get('/usuarios/' + idFuncionarioNovo).set('Authorization', bearer).set('X-Organizacao-Id', orgA).expect(200);
+      await api.get('/usuarios/' + idFuncionarioNovo).set('Authorization', dono).set('X-Organizacao-Id', orgB).expect(404);
+      const tokenFuncionario = 'Bearer ' + sign({ sub: authIdFuncionario }, segredo);
+      await api.patch('/usuarios/' + idFuncionarioNovo).set('Authorization', tokenFuncionario)
+        .send({ nome: 'Nome atualizado' }).expect(200)
+        .expect(({ body }) => expect(body.nome).toBe('Nome atualizado'));
+
       const { body: cadastro } = await api.post('/auth/signup-proprietario')
         .send({ email: 'proprietario@teste.example', nome: 'Proprietário', password: 'senha-de-teste' }).expect(201);
       const novoDono: string = cadastro.user.idUsuario;
       const novoBearer = 'Bearer ' + sign({ sub: authIdNovo }, segredo);
       await api.get('/organizacoes').set('Authorization', novoBearer).expect(200).expect([]);
+      await api.get('/racas').set('Authorization', novoBearer).expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idRaca: racaGlobal })]));
 
       const { body: enderecoProprio } = await api.post('/enderecos').set('Authorization', novoBearer)
         .send({ pais: 'Brasil', estado: 'SP', cidade: 'São Paulo' }).expect(201);
@@ -671,6 +725,9 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const gerenteToken = 'Bearer ' + sign({ sub: 'auth-gerente' }, segredo);
       const dono = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
       const membros = '/organizacoes/membros';
+      const outroDono = 'Bearer ' + sign({ sub: 'auth-dono-b' }, segredo);
+      const rotaPerfil = '/usuarios/' + funcionario;
+      await api.get(rotaPerfil).set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(200);
       const enderecoDaFazenda = randomUUID();
       await pool.query("INSERT INTO endereco (id_endereco,cidade,id_criador) VALUES ($1,'Campinas',$2)", [enderecoDaFazenda, donoA]);
       await pool.query('UPDATE propriedade SET id_endereco = $1 WHERE id_propriedade = $2', [enderecoDaFazenda, fazendaA]);
@@ -680,6 +737,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await api.get('/propriedades/' + fazendaA).set('Authorization', membro).set('X-Organizacao-Id', orgA).expect(200);
       await api.delete(membros + '/' + funcionario).set('Authorization', gerenteToken).set('X-Organizacao-Id', orgA).expect(403);
       await api.delete(membros + '/' + funcionario).set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(204);
+      await api.get(rotaPerfil).set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(404);
+      await api.get(rotaPerfil).set('Authorization', outroDono).set('X-Organizacao-Id', orgB).expect(200);
       await api.get('/propriedades/' + fazendaA).set('Authorization', membro).set('X-Organizacao-Id', orgA).expect(403);
       await api.get('/propriedades/' + fazendaB).set('Authorization', membro).expect(200);
       await api.get('/usuarios/me').set('Authorization', membro).expect(200)

@@ -651,6 +651,110 @@ END $$;
 SQL
 echo 'Regressões de RLS por organização no cadastro e na revogação aprovadas.'
 
+"${psql[@]}" <<'SQL'
+ALTER TABLE usuario ADD COLUMN auth_id varchar UNIQUE, ADD COLUMN email varchar, ADD COLUMN nome varchar,
+  ADD COLUMN telefone varchar, ADD COLUMN updated_at timestamptz, ALTER COLUMN id_usuario SET DEFAULT gen_random_uuid();
+ALTER TABLE dadoslactacao ADD COLUMN id_usuario uuid, ADD COLUMN deleted_at timestamptz;
+ALTER TABLE alimregistro ADD COLUMN id_usuario uuid, ADD COLUMN deleted_at timestamptz;
+UPDATE usuario SET auth_id = 'auth-' || right(id_usuario::text, 1), email = right(id_usuario::text, 1) || '@local.example', nome = 'Perfil local';
+UPDATE dadoslactacao SET id_usuario = '10000000-0000-4000-8000-000000000002'
+WHERE id_propriedade = '00000000-0000-4000-8000-000000000002';
+INSERT INTO raca VALUES (gen_random_uuid());
+INSERT INTO etl_jobs VALUES (gen_random_uuid());
+GRANT SELECT (id) ON public.etl_jobs TO PUBLIC, buffs_api, authenticated;
+SQL
+"${psql[@]}" < "$root/drizzle/0014_rls-perfis-catalogo-etl.sql"
+
+"${psql[@]}" <<'SQL'
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$
+DECLARE
+  dono_a uuid := '10000000-0000-4000-8000-000000000001';
+  dono_b uuid := '10000000-0000-4000-8000-000000000002';
+  membro uuid := '10000000-0000-4000-8000-000000000003';
+  b uuid := '00000000-0000-4000-8000-000000000002';
+  org_b uuid;
+  ordenha_b uuid;
+  perfis uuid[];
+BEGIN
+  IF EXISTS (SELECT FROM usuario) OR (SELECT count(*) FROM raca) <> 1 THEN
+    RAISE EXCEPTION 'Perfis e catálogo global receberam o mesmo escopo';
+  END IF;
+  IF (SELECT id_usuario FROM buffs_resolver_identidade('auth-3')) IS DISTINCT FROM membro
+    OR NOT buffs_existe_perfil('1@local.example', NULL) THEN
+    RAISE EXCEPTION 'Autenticação ou detecção global de duplicados indisponível';
+  END IF;
+  BEGIN
+    PERFORM id FROM etl_jobs;
+    RAISE EXCEPTION 'O papel da API lê a coluna do ETL';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  PERFORM set_config('buffs.usuario_id', membro::text, true);
+  SELECT id_organizacao INTO STRICT org_b FROM propriedade WHERE id_propriedade = b;
+  PERFORM set_config('buffs.organizacao_id', org_b::text, true);
+  IF (SELECT array_agg(id_usuario) FROM usuario) IS DISTINCT FROM ARRAY[membro] OR (SELECT count(*) FROM raca) <> 1 THEN
+    RAISE EXCEPTION 'Membro acessou outro perfil ou perdeu o catálogo global';
+  END IF;
+  SELECT id_lact INTO STRICT ordenha_b FROM dadoslactacao WHERE id_propriedade = b;
+  IF buffs_autoria_operacao('ordenha', ordenha_b) IS DISTINCT FROM jsonb_build_object('idUsuario', dono_b, 'nome', 'Perfil local') THEN
+    RAISE EXCEPTION 'A autoria operacional legítima não foi preservada';
+  END IF;
+  BEGIN
+    UPDATE usuario SET cargo = 'PROPRIETARIO' WHERE id_usuario = membro;
+    RAISE EXCEPTION 'Membro alterou o próprio cargo';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    UPDATE usuario SET id_endereco = gen_random_uuid() WHERE id_usuario = membro;
+    RAISE EXCEPTION 'Membro vinculou um endereço arbitrário';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+
+  PERFORM set_config('buffs.usuario_id', dono_b::text, true);
+  SELECT array_agg(id_usuario ORDER BY id_usuario) INTO perfis FROM usuario;
+  IF perfis IS DISTINCT FROM ARRAY[dono_b,membro] OR dono_a = ANY(perfis) THEN
+    RAISE EXCEPTION 'Administrador recebeu perfis fora da propriedade';
+  END IF;
+  UPDATE usuario SET nome = 'Nome indevido' WHERE id_usuario = membro;
+  IF FOUND THEN RAISE EXCEPTION 'Administrador alterou o perfil pessoal de um membro'; END IF;
+END
+$$;
+RESET SESSION AUTHORIZATION;
+
+-- Mesmo uma concessão posterior e uma política permissiva não liberam o ETL à API.
+BEGIN;
+GRANT SELECT, INSERT ON etl_jobs TO buffs_api;
+CREATE POLICY teste_etl_permissiva ON etl_jobs TO buffs_api USING (true) WITH CHECK (true);
+SET SESSION AUTHORIZATION login_api_teste;
+DO $$ BEGIN
+  IF EXISTS (SELECT FROM etl_jobs) THEN RAISE EXCEPTION 'Uma política permissiva reabriu o ETL'; END IF;
+  BEGIN
+    INSERT INTO etl_jobs VALUES (gen_random_uuid());
+    RAISE EXCEPTION 'A API gravou no ETL legado';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET SESSION AUTHORIZATION;
+ROLLBACK;
+
+SET ROLE authenticated;
+DO $$ BEGIN
+  BEGIN
+    PERFORM * FROM buffs_resolver_identidade('auth-3');
+    RAISE EXCEPTION 'A Data API consegue consultar identidades';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM * FROM raca;
+    RAISE EXCEPTION 'Catálogo publicado diretamente pela Data API';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+END $$;
+RESET ROLE;
+SQL
+echo 'Regressões de perfis, catálogo global e bloqueio do ETL aprovadas.'
+
 # Exercita a correção legada em outro banco antes das restrições.
 "${psql[@]}" -c 'CREATE DATABASE saneamento'
 saneamento=("${psql[@]}" -d saneamento)

@@ -58,3 +58,11 @@ Aplique `0013_rls-propriedades-enderecos-vinculos.sql` após a `0012` no Postgre
 - Os jobs obtêm apenas chaves e nomes de propriedades ativas antes de iniciar. A execução de cada job continua restrita à propriedade agendada. As funções auxiliares com privilégios do proprietário usam caminho de busca fixo e ficam reservadas ao papel da API entre os papéis de execução.
 
 As regressões locais cobrem cadastro de proprietário com autenticação simulada, cadastro de endereço, primeira propriedade, revogação e continuidade dos jobs.
+
+## RLS em perfis, catálogo global e ETL legado
+
+Aplique `0014_rls-perfis-catalogo-etl.sql` após a `0013` no PostgreSQL local. O titular pode consultar e atualizar os próprios dados pessoais. Proprietários e gerentes podem ler perfis vinculados às propriedades que administram na organização selecionada. Alterações de cargo, identidade e e-mail ficam fora da permissão de atualização do perfil. A revogação do vínculo também encerra a leitura administrativa desse perfil nas propriedades revogadas.
+
+A autenticação resolve somente ID, cargo e nome pelo identificador verificado no token. A verificação de duplicidade retorna apenas se o cadastro já existe. Os registros de ordenha e alimentação preservam o nome do autor para quem pode consultar o registro, sem dar acesso ao perfil completo.
+
+O catálogo de raças continua global para contas autenticadas em `GET /racas` e `GET /sync/racas`. A Data API segue sem acesso direto ao catálogo. Em bancos com `etl_jobs`, a migração revoga privilégios indevidos de tabela e coluna e acrescenta uma política restritiva para o papel da API. As regressões verificam também que rotas do ETL antigo continuam fora do módulo ativo.

@@ -76,7 +76,9 @@ export class OrdenhaRepositoryDrizzle {
       offset,
       with: {
         bufalo: { columns: { idBufalo: true, nome: true, brinco: true } },
-        usuario: { columns: { idUsuario: true, nome: true } },
+      },
+      extras: {
+        usuario: sql<{ idUsuario: string; nome: string } | null>`buffs_autoria_operacao('ordenha', ${dadoslactacao.idLact})`.as('usuario'),
       },
     });
 
