@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -7,6 +7,8 @@ import { User } from '../auth/decorators/user.decorator';
 import { Cargo, CARGOS_FUNCIONARIO, type CargoFuncionario } from '../usuario/enums/cargo.enum';
 import { contextoOrganizacao, ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
 import { OrganizacaoRepository } from '../../core/organizacao/organizacao.repository';
+import { PaginationDto } from '../../core/dto/pagination.dto';
+import { calculatePaginationParams } from '../../core/utils/pagination.utils';
 
 class CriarOrganizacaoDto {
   @IsString()
@@ -96,6 +98,13 @@ export class OrganizacaoController {
   listarMembros() {
     this.organizacaoAtual();
     return this.organizacoes.listarMembros();
+  }
+
+  @Get('auditoria')
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  listarAuditoria(@Query() { page = 1, limit = 10 }: PaginationDto) {
+    const { offset } = calculatePaginationParams(page, limit);
+    return this.organizacoes.listarAuditoria(this.organizacaoAtual(), limit, offset);
   }
 
   @Delete('membros/:idUsuario')

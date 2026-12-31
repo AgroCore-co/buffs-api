@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, timestamp, index, uniqueIndex, foreignKey, type AnyPgColumn, integer, text, boolean, numeric, unique, primaryKey, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, timestamp, index, uniqueIndex, foreignKey, type AnyPgColumn, integer, text, boolean, numeric, unique, primaryKey, check, jsonb } from 'drizzle-orm/pg-core';
 import { sql } from 'drizzle-orm';
 import { geometry } from './custom-types';
 
@@ -748,6 +748,27 @@ export const organizacao = pgTable('organizacao', {
   nome: varchar({ length: 120 }).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 });
+
+export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
+  idEvento: uuid('id_evento').defaultRandom().primaryKey(),
+  idOrganizacao: uuid('id_organizacao').notNull(),
+  tipo: varchar({ length: 40 }).notNull(),
+  idAtor: uuid('id_ator'),
+  idUsuario: uuid('id_usuario').notNull(),
+  idPropriedade: uuid('id_propriedade'),
+  idConvite: uuid('id_convite'),
+  cargoAnterior: varchar('cargo_anterior', { length: 50 }),
+  cargoNovo: varchar('cargo_novo', { length: 50 }),
+  propriedades: jsonb().$type<Array<{ idPropriedade: string; cargo: string }>>(),
+  ocorridoEm: timestamp('ocorrido_em', { withTimezone: true, mode: 'string' }).default(sql`clock_timestamp()`).notNull(),
+}, (t) => [
+  index('idx_auditoria_organizacao_data').on(t.idOrganizacao, t.ocorridoEm.desc(), t.idEvento.desc()),
+  check('auditoriaorganizacao_tipo_check', sql`${t.tipo} IN (
+    'CONVITE_EMITIDO', 'CONVITE_ACEITO', 'CONVITE_CANCELADO',
+    'VINCULO_ORGANIZACAO_CRIADO', 'VINCULO_ORGANIZACAO_REVOGADO', 'CARGO_ORGANIZACAO_ALTERADO',
+    'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO'
+  )`),
+]);
 
 export const usuarioorganizacao = pgTable('usuarioorganizacao', {
   idOrganizacao: uuid('id_organizacao').notNull().references(() => organizacao.idOrganizacao),

@@ -29,6 +29,14 @@ A migração `0018_administracao-convites-organizacao.sql` mantém a autoria e a
 - `DELETE /organizacoes/convites/:idConvite` cancela um convite pendente e retorna HTTP 204. O convite permanece no histórico administrativo, desaparece da listagem do destinatário e seu aceite passa a retornar HTTP 409. Emita um novo convite pelo mesmo `POST /organizacoes/convites`, com as propriedades e os cargos corrigidos. Um convite expirado pode ser substituído pelo fluxo de emissão existente.
 - Aceite e cancelamento disputam a mesma linha no PostgreSQL. Se o cancelamento vencer, nenhum vínculo é criado. Se o aceite vencer, o cancelamento retorna HTTP 409 e o desligamento do membro continua pelo endpoint de revogação.
 
+## Auditoria de convites e vínculos
+
+A migração `0020_auditoria-organizacao.sql` registra emissões, aceites e cancelamentos de convites, criações e revogações de vínculos e mudanças de cargo. O evento é gravado na mesma transação da operação. A revogação de um membro também registra os vínculos locais removidos em cascata. Alterações sem mudança efetiva de cargo ficam fora do histórico.
+
+`GET /organizacoes/auditoria` lista os eventos da organização selecionada para seus administradores, do mais recente ao mais antigo. A rota aceita `page` e `limit`. Cada evento identifica o ator, a conta afetada e, conforme o tipo, a propriedade, o convite, os cargos anterior e novo ou os cargos por propriedade do convite. Operações administrativas no banco sem identidade de requisição podem aparecer sem ator.
+
+O papel de execução da API tem acesso de leitura via RLS. A escrita é feita pelas funções dos gatilhos. O histórico começa com a migração. Execute `npm run test:multitenancy` para verificar rollback, aceite concorrente e isolamento entre organizações.
+
 ## Migração 0008
 
 Aplique `drizzle/0008_organizacoes-e-vinculos.sql` com o papel de migrações, após a `0007`. Inicie localmente a versão do backend que grava os vínculos obrigatórios. Cada dono recebe uma organização para suas fazendas e os cargos locais existentes são preservados. Fazendas sem dono são agrupadas individualmente, com os vínculos legados que já existiam.

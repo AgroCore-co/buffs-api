@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
-import { organizacao, usuarioorganizacao } from '../../database/schema';
+import { auditoriaorganizacao, organizacao, usuarioorganizacao } from '../../database/schema';
 import type { Cargo, CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
@@ -132,6 +132,19 @@ export class OrganizacaoRepository {
       }
       throw erro;
     }
+  }
+
+  async listarAuditoria(idOrganizacao: string, limite: number, deslocamento: number) {
+    const { rows: [vinculo] } = await this.database.db.execute<{ cargo: string | null }>(
+      sql`SELECT buffs_cargo_organizacao(${idOrganizacao}::uuid) AS cargo`,
+    );
+    if (vinculo.cargo !== 'ADMIN') {
+      throw new ForbiddenException('Apenas administradores podem consultar a auditoria da organização.');
+    }
+    return this.database.db.select().from(auditoriaorganizacao)
+      .where(eq(auditoriaorganizacao.idOrganizacao, idOrganizacao))
+      .orderBy(desc(auditoriaorganizacao.ocorridoEm), desc(auditoriaorganizacao.idEvento))
+      .offset(deslocamento).limit(limite);
   }
 
   async removerMembro(idOrganizacao: string, solicitante: string, membro: string) {

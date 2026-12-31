@@ -223,6 +223,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoAdministracaoConvites);
     const migracaoMembros = readFileSync('drizzle/0019_vinculos-ativos-membros.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoMembros);
+    const migracaoAuditoria = readFileSync('drizzle/0020_auditoria-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoAuditoria);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -947,6 +949,29 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const aceitar = (id: string, token: string) =>
         api.post(`${convites}/${id}/aceitar`).set('Authorization', token);
       const listarConvites = (token: string) => api.get(convites).set('Authorization', token);
+      const historico = (destino: typeof a, token = destino.token) => api.get('/organizacoes/auditoria')
+        .set('Authorization', token).set('X-Organizacao-Id', destino.organizacao).query({ limit: 100 });
+      const { rows: [{ id_dono: administradorB }] } = await pool.query(
+        'SELECT id_dono FROM propriedade WHERE id_propriedade = $1', [b.propriedade],
+      );
+      const escopoAdminB = { idUsuario: administradorB as string, idOrganizacao: b.organizacao };
+
+      await expect(db.executarComoUsuario(escopoAdminB, () => db.db.transaction(async tx => {
+        const { rows: [gerado] } = await tx.execute<{ id_convite: string }>(sql`
+          SELECT id_convite FROM buffs_emitir_convite(${membro}::uuid, ARRAY[${b.propriedade}::uuid],
+            ARRAY['FUNCIONARIO'::varchar])
+        `);
+        await tx.execute(sql`SET CONSTRAINTS ALL IMMEDIATE`);
+        const { rows } = await tx.execute(sql`
+          SELECT tipo FROM auditoriaorganizacao WHERE id_convite = ${gerado.id_convite}
+        `);
+        expect(rows).toEqual([{ tipo: 'CONVITE_EMITIDO' }]);
+        throw new Error('Reverter convite');
+      }))).rejects.toThrow('Reverter convite');
+      await historico(b).expect(200).expect(({ body }) =>
+        expect(body.filter(evento => evento.idUsuario === membro)).toEqual([]));
+      await listarConvites(tokenMembro).expect(200).expect([]);
+
       await emitir(tokenMembro).send({ idUsuario: randomUUID(), propriedades }).expect(403);
       await emitir(b.token).send({ idUsuario: membro, propriedades: [
         propriedades[0], { idPropriedade: a.propriedade, cargo: Cargo.FUNCIONARIO },
@@ -1005,6 +1030,33 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       expect(respostas.map(r => r.status).sort((x, y) => x - y)).toEqual([200, 409]);
       expect(respostas.find(r => r.status === 200)?.body).toEqual({ idOrganizacao: b.organizacao });
       await listarConvites(tokenMembro).expect(200).expect([]);
+      await historico(b, tokenMembro).expect(403);
+      await historico(b, a.token).expect(403);
+      await historico(b).expect(200).expect(({ body }) => {
+        expect(body.every(evento => evento.idOrganizacao === b.organizacao)).toBe(true);
+        const aceites = body.filter(evento => evento.idConvite === convite.idConvite && evento.tipo === 'CONVITE_ACEITO');
+        expect(aceites).toEqual([expect.objectContaining({
+          idAtor: membro,
+          idUsuario: membro,
+          propriedades: expect.arrayContaining(propriedades),
+        })]);
+        expect(body).toContainEqual(expect.objectContaining({
+          tipo: 'CONVITE_EMITIDO', idConvite: convite.idConvite, idAtor: administradorB,
+        }));
+      });
+      await historico(a).expect(200).expect(({ body }) => {
+        expect(body.every(evento => evento.idOrganizacao === a.organizacao)).toBe(true);
+        expect(body.some(evento => evento.idConvite === convite.idConvite)).toBe(false);
+      });
+      await db.executarComoUsuario(escopoAdminB, async () => {
+        const { rows } = await db.db.execute(sql`SELECT DISTINCT id_organizacao FROM auditoriaorganizacao`);
+        expect(rows).toEqual([{ id_organizacao: b.organizacao }]);
+        await expect(db.db.execute(sql`DELETE FROM auditoriaorganizacao`))
+          .rejects.toMatchObject({ cause: { code: '42501' } });
+      });
+      await db.executarComoUsuario({ idUsuario: membro, idOrganizacao: b.organizacao }, async () => {
+        expect((await db.db.execute(sql`SELECT id_evento FROM auditoriaorganizacao`)).rows).toEqual([]);
+      });
       const { rows: cargos } = await pool.query(
         'SELECT id_propriedade AS "idPropriedade", cargo FROM usuariopropriedade WHERE id_organizacao=$1 AND id_usuario=$2',
         [b.organizacao, membro],
@@ -1073,6 +1125,22 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       }
 
       await listarEquipe(b.propriedade).expect(403);
+      await expect(db.executarComoUsuario(escopoAdminB, () => db.db.transaction(async tx => {
+        await tx.execute(sql`
+          UPDATE usuariopropriedade SET cargo = 'VETERINARIO'
+          WHERE id_usuario = ${membro} AND id_propriedade = ${b.propriedade}
+        `);
+        const { rows } = await tx.execute(sql`
+          SELECT cargo_anterior, cargo_novo FROM auditoriaorganizacao
+          WHERE id_usuario = ${membro} AND id_propriedade = ${b.propriedade} AND tipo = 'CARGO_PROPRIEDADE_ALTERADO'
+        `);
+        expect(rows).toEqual([{ cargo_anterior: 'FUNCIONARIO', cargo_novo: 'VETERINARIO' }]);
+        throw new Error('Reverter cargo');
+      }))).rejects.toThrow('Reverter cargo');
+      await conferirVinculos(b, [vinculoB1, vinculoB2]);
+      await historico(b).expect(200).expect(({ body }) =>
+        expect(body.some(evento => evento.idUsuario === membro && evento.tipo === 'CARGO_PROPRIEDADE_ALTERADO')).toBe(false));
+
       await api.patch(cargoLocal).set('Authorization', b.token)
         .send({ idPropriedade: b.propriedade, cargo: Cargo.GERENTE }).expect(200);
       await conferirVinculos(b, [{ ...vinculoB1, cargo: Cargo.GERENTE }, vinculoB2]);
@@ -1095,6 +1163,20 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .set('X-Organizacao-Id', b.organizacao).expect(200);
 
       await api.delete('/organizacoes/membros/' + membro).set('Authorization', b.token).expect(204);
+      await historico(b).expect(200).expect(({ body }) => {
+        const eventos = body.filter(evento => evento.idUsuario === membro);
+        expect(eventos.filter(evento => evento.tipo === 'CARGO_PROPRIEDADE_ALTERADO')).toEqual([
+          expect.objectContaining({ idAtor: administradorB, idPropriedade: b.propriedade, cargoAnterior: 'GERENTE', cargoNovo: 'FUNCIONARIO' }),
+          expect.objectContaining({ idAtor: administradorB, idPropriedade: b.propriedade, cargoAnterior: 'FUNCIONARIO', cargoNovo: 'GERENTE' }),
+        ]);
+        expect(eventos).toEqual(expect.arrayContaining([
+          expect.objectContaining({ tipo: 'VINCULO_ORGANIZACAO_CRIADO', idAtor: membro, cargoNovo: 'MEMBRO' }),
+          expect.objectContaining({ tipo: 'VINCULO_PROPRIEDADE_CRIADO', idPropriedade: b2.propriedade, cargoNovo: 'VETERINARIO' }),
+          expect.objectContaining({ tipo: 'VINCULO_PROPRIEDADE_REVOGADO', idPropriedade: b.propriedade }),
+          expect.objectContaining({ tipo: 'VINCULO_PROPRIEDADE_REVOGADO', idPropriedade: b2.propriedade }),
+          expect.objectContaining({ tipo: 'VINCULO_ORGANIZACAO_REVOGADO', idAtor: administradorB, cargoAnterior: 'MEMBRO' }),
+        ]));
+      });
       await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
         .set('X-Organizacao-Id', b.organizacao).expect(403);
       await aceitar(convite.idConvite, tokenMembro).expect(409);
@@ -1204,6 +1286,16 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         expect.objectContaining({ idConvite: segundo }),
       ]));
       expect(await disputar(segundo, true)).toEqual([200, 409]);
+      await api.get('/organizacoes/auditoria').set('Authorization', tokenA).set('X-Organizacao-Id', orgA).query({ limit: 100 })
+        .expect(200).expect(({ body }) => {
+          expect(body.filter(evento => evento.idConvite === primeiro).map(evento => evento.tipo))
+            .toEqual(['CONVITE_CANCELADO', 'CONVITE_EMITIDO']);
+          expect(body.filter(evento => evento.idConvite === segundo).map(evento => evento.tipo))
+            .toEqual(['CONVITE_ACEITO', 'CONVITE_EMITIDO']);
+          expect(body).toContainEqual(expect.objectContaining({
+            idConvite: primeiro, tipo: 'CONVITE_CANCELADO', idAtor: donoA, idUsuario: donoB,
+          }));
+        });
       await listarEmitidos().expect(200).expect(({ body }) => expect(body).toEqual([
         expect.objectContaining({ idConvite: segundo, estado: 'ACEITO', canceladoEm: null }),
         expect.objectContaining({ idConvite: primeiro, estado: 'CANCELADO', canceladoPor: donoA, aceitoEm: null }),
