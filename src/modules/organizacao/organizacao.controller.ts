@@ -93,8 +93,9 @@ export class OrganizacaoController {
 
   @Get('membros')
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })
-  listarMembros(@User('id_usuario') idUsuario: string) {
-    return this.organizacoes.listarMembros(this.organizacaoAtual(), idUsuario);
+  listarMembros() {
+    this.organizacaoAtual();
+    return this.organizacoes.listarMembros();
   }
 
   @Delete('membros/:idUsuario')

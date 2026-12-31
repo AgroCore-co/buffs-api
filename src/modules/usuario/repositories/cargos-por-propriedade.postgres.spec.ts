@@ -221,6 +221,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoConvites);
     const migracaoAdministracaoConvites = readFileSync('drizzle/0018_administracao-convites-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoAdministracaoConvites);
+    const migracaoMembros = readFileSync('drizzle/0019_vinculos-ativos-membros.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoMembros);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1024,6 +1026,73 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       ]);
       await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
         .set('X-Organizacao-Id', a.organizacao).expect(404);
+
+      const membros = '/organizacoes/membros';
+      const vinculoLocal = `/usuarios/funcionarios/${membro}/propriedade/`;
+      const cargoLocal = `/usuarios/${membro}/cargo`;
+      const listarEquipe = (idPropriedade: string) => api.get('/usuarios/funcionarios/propriedade/' + idPropriedade)
+        .set('Authorization', tokenMembro).set('X-Organizacao-Id', b.organizacao);
+      const conferirVinculos = async (destino: typeof a, vinculosEsperados: Array<{ idPropriedade: string; nome: string; cargo: Cargo }>) => {
+        await api.get(membros).set('Authorization', destino.token).set('X-Organizacao-Id', destino.organizacao)
+          .expect(200).expect(({ body }) => expect(body).toContainEqual({
+            idUsuario: membro, cargo: 'MEMBRO', propriedades: vinculosEsperados,
+          }));
+      };
+      const vinculoB1 = { idPropriedade: b.propriedade, nome: 'Fazenda-B', cargo: Cargo.FUNCIONARIO };
+      const vinculoB2 = { idPropriedade: b2.propriedade, nome: 'Fazenda-B2', cargo: Cargo.VETERINARIO };
+      const vinculoA = { idPropriedade: a.propriedade, nome: 'Fazenda-A', cargo: Cargo.FUNCIONARIO };
+      await api.post(vinculoLocal + b3.propriedade).set('Authorization', b.token)
+        .send({ cargo: Cargo.FUNCIONARIO }).expect(201);
+      await pool.query('UPDATE propriedade SET deleted_at = now() WHERE id_propriedade = $1', [b3.propriedade]);
+      await conferirVinculos(a, [vinculoA]);
+      await conferirVinculos(b, [vinculoB1, vinculoB2]);
+      await api.get(membros).set('Authorization', b.token).expect(200).expect(({ body }) => {
+        expect(body.find(item => item.cargo === 'ADMIN').propriedades).toEqual([
+          { ...vinculoB1, cargo: Cargo.PROPRIETARIO }, { ...vinculoB2, cargo: Cargo.PROPRIETARIO },
+        ]);
+      });
+      await api.get(membros).set('Authorization', tokenMembro).set('X-Organizacao-Id', b.organizacao).expect(403);
+      await api.get(membros).set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao).expect(403);
+
+      const { rows: [{ id_dono: administradorA }] } = await pool.query(
+        'SELECT id_dono FROM propriedade WHERE id_propriedade = $1', [a.propriedade],
+      );
+      await pool.query("INSERT INTO usuarioorganizacao (id_organizacao, id_usuario, cargo) VALUES ($1,$2,'ADMIN')",
+        [b.organizacao, administradorA]);
+      try {
+        await conferirVinculos({ ...b, token: a.token }, [vinculoB1, vinculoB2]);
+        await api.get(membros).set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao).expect(200)
+          .expect(({ body }) => expect(body).toContainEqual({
+            idUsuario: administradorA, cargo: 'ADMIN', propriedades: [],
+          }));
+        await api.patch(cargoLocal).set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao)
+          .send({ idPropriedade: b.propriedade, cargo: Cargo.GERENTE }).expect(404);
+      } finally {
+        await pool.query('DELETE FROM usuarioorganizacao WHERE id_organizacao = $1 AND id_usuario = $2',
+          [b.organizacao, administradorA]);
+      }
+
+      await listarEquipe(b.propriedade).expect(403);
+      await api.patch(cargoLocal).set('Authorization', b.token)
+        .send({ idPropriedade: b.propriedade, cargo: Cargo.GERENTE }).expect(200);
+      await conferirVinculos(b, [{ ...vinculoB1, cargo: Cargo.GERENTE }, vinculoB2]);
+      await listarEquipe(b.propriedade).expect(200);
+      await listarEquipe(b2.propriedade).expect(403);
+      await api.patch(cargoLocal).set('Authorization', b.token)
+        .send({ idPropriedade: a.propriedade, cargo: Cargo.GERENTE }).expect(404);
+      await api.patch(cargoLocal).set('Authorization', b.token)
+        .send({ idPropriedade: b.propriedade, cargo: Cargo.FUNCIONARIO }).expect(200);
+      await listarEquipe(b.propriedade).expect(403);
+      await api.get('/propriedades/' + b.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(200);
+
+      await api.delete(vinculoLocal + b.propriedade).set('Authorization', b.token).expect(200);
+      await conferirVinculos(b, [vinculoB2]);
+      await conferirVinculos(a, [vinculoA]);
+      await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(404);
+      await api.get('/propriedades/' + b2.propriedade).set('Authorization', tokenMembro)
+        .set('X-Organizacao-Id', b.organizacao).expect(200);
 
       await api.delete('/organizacoes/membros/' + membro).set('Authorization', b.token).expect(204);
       await api.get(sync).query({ propriedadeId: b.propriedade }).set('Authorization', tokenMembro)

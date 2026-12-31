@@ -838,6 +838,7 @@ SQL
 "${psql[@]}" < "$root/drizzle/0016_desempenho-jobs-alertas-maturidade.sql"
 "${psql[@]}" < "$root/drizzle/0017_convites-organizacao.sql"
 "${psql[@]}" < "$root/drizzle/0018_administracao-convites-organizacao.sql"
+"${psql[@]}" < "$root/drizzle/0019_vinculos-ativos-membros.sql"
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 

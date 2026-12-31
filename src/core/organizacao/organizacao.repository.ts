@@ -2,7 +2,7 @@ import { BadRequestException, ConflictException, ForbiddenException, GoneExcepti
 import { and, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { organizacao, usuarioorganizacao } from '../../database/schema';
-import type { CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
+import type { Cargo, CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type PropriedadeConvidada = { idPropriedade: string; cargo: CargoFuncionario };
@@ -115,16 +115,23 @@ export class OrganizacaoRepository {
     }
   }
 
-  async listarMembros(idOrganizacao: string, solicitante: string) {
-    const ator = await this.database.db.query.usuarioorganizacao.findFirst({
-      where: and(eq(usuarioorganizacao.idOrganizacao, idOrganizacao), eq(usuarioorganizacao.idUsuario, solicitante)),
-      columns: { cargo: true },
-    });
-    if (ator?.cargo !== 'ADMIN') throw new ForbiddenException('Apenas administradores podem listar membros da organização.');
-    return this.database.db.select({
-      idUsuario: usuarioorganizacao.idUsuario,
-      cargo: usuarioorganizacao.cargo,
-    }).from(usuarioorganizacao).where(eq(usuarioorganizacao.idOrganizacao, idOrganizacao));
+  async listarMembros() {
+    try {
+      const { rows } = await this.database.db.execute<{
+        idUsuario: string;
+        cargo: typeof usuarioorganizacao.$inferSelect.cargo;
+        propriedades: Array<{ idPropriedade: string; nome: string; cargo: Cargo }>;
+      }>(sql`
+        SELECT id_usuario AS "idUsuario", cargo, propriedades FROM buffs_listar_membros_propriedades()
+      `);
+      return rows;
+    } catch (erro) {
+      const falha = erro as { cause?: { code?: string }; code?: string } | null;
+      if ((falha?.cause?.code ?? falha?.code) === '42501') {
+        throw new ForbiddenException('Apenas administradores podem listar membros da organização.');
+      }
+      throw erro;
+    }
   }
 
   async removerMembro(idOrganizacao: string, solicitante: string, membro: string) {

@@ -32,7 +32,7 @@ DECLARE
     'buffs_criar_organizacao', 'buffs_criar_perfil_proprietario', 'buffs_edita_endereco',
     'buffs_emitir_convite', 'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade',
     'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade', 'buffs_le_endereco',
-    'buffs_listar_convites', 'buffs_listar_convites_emitidos',
+    'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
     'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
   ];
   rotinas_atuais text[];

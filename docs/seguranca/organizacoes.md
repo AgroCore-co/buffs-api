@@ -3,9 +3,12 @@
 - `GET /organizacoes` lista as organizações da conta autenticada. `POST /organizacoes` permite a uma conta de proprietário criar uma organização e se tornar administradora.
 - Nas rotas operacionais, `X-Organizacao-Id` seleciona uma organização vinculada à conta. Com um único vínculo, a seleção é automática. Contas com mais de um vínculo precisam enviar o cabeçalho. Nas rotas de descoberta de organizações, perfil próprio e sessão, a seleção é dispensada.
 - O cargo de organização controla sua administração. O acesso às operações de cada fazenda continua baseado na propriedade e no cargo local. A primeira propriedade de uma conta sem organização cria o vínculo administrativo na mesma transação.
-- `GET /organizacoes/membros` e `DELETE /organizacoes/membros/:idUsuario` exigem administração da organização selecionada. O desligamento de um membro remove seus vínculos com as fazendas daquela organização. A identidade da conta e os vínculos nas demais organizações são preservados.
+- `GET /organizacoes/membros` exige administração da organização selecionada. Cada membro tem `idUsuario`, `cargo` organizacional e `propriedades`, uma lista de objetos com `idPropriedade`, `nome` e `cargo` local. A lista inclui a titularidade ativa como `PROPRIETARIO`, exclui propriedades removidas e retorna uma lista vazia para membros sem vínculo ativo.
+- `DELETE /organizacoes/membros/:idUsuario` exige administração da organização selecionada e remove todos os vínculos locais daquele membro nessa organização. A identidade da conta e os vínculos nas demais organizações são preservados.
 - O cadastro de funcionário cria o vínculo com a organização e com sua propriedade. O titular ou gerente autorizado pode vincular um membro da mesma organização a uma fazenda em `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, enviando o `cargo` da fazenda no corpo. Gerentes podem atribuir cargos de funcionário e veterinário.
 - A seleção e a autorização por organização ocorrem no NestJS. O PostgreSQL verifica, por chaves estrangeiras compostas, a consistência entre organização, proprietário, membros e fazendas. Transferências de fazendas entre organizações são rejeitadas pelo banco.
+
+A migração `0019_vinculos-ativos-membros.sql` limita a consulta administrativa à organização ativa. A atribuição, a alteração e a remoção de cargos locais continuam nas rotas existentes. São elas `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, `PATCH /usuarios/:id/cargo` e `DELETE /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`. O `PATCH` recebe `idPropriedade` e `cargo` no corpo. As permissões locais são consultadas a cada requisição, de modo que a mudança vale com o mesmo token.
 
 ## Convites para contas existentes
 
