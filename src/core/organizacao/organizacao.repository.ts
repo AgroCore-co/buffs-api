@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, gte, lte, or, sql } from 'drizzle-orm';
+import { and, desc, eq, exists, getTableColumns, gte, lte, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
-import { auditoriaorganizacao, organizacao, usuarioorganizacao } from '../../database/schema';
+import { auditoriaorganizacao, auditoriapropriedade, organizacao, usuarioorganizacao } from '../../database/schema';
 import type { Cargo, CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
 import { calculatePaginationParams } from '../utils/pagination.utils';
 
@@ -162,6 +162,7 @@ export class OrganizacaoRepository {
     if (!vinculo.periodoValido) throw new BadRequestException('O início do período deve ser anterior ou igual ao fim.');
 
     const eventos = auditoriaorganizacao;
+    const propriedades = auditoriapropriedade;
     const db = this.database.db;
     const filtro = and(
       eq(eventos.idOrganizacao, idOrganizacao),
@@ -169,24 +170,40 @@ export class OrganizacaoRepository {
       fim ? lte(eventos.ocorridoEm, fim) : undefined,
       tipo ? eq(eventos.tipo, tipo) : undefined,
       idUsuario ? eq(eventos.idUsuario, idUsuario) : undefined,
-      idPropriedade ? or(
-        eq(eventos.idPropriedade, idPropriedade),
-        sql`${eventos.propriedades} @> ${JSON.stringify([{ idPropriedade: idPropriedade.toLowerCase() }])}::jsonb`,
-      ) : undefined,
+    );
+    const escopoPropriedade = idPropriedade ? and(
+      eq(propriedades.idOrganizacao, idOrganizacao),
+      eq(propriedades.idPropriedade, idPropriedade),
+      inicio ? gte(propriedades.ocorridoEm, inicio) : undefined,
+      fim ? lte(propriedades.ocorridoEm, fim) : undefined,
+    ) : undefined;
+    const eventoDaPropriedade = and(
+      eq(propriedades.idEvento, eventos.idEvento),
+      eq(propriedades.idOrganizacao, eventos.idOrganizacao),
+      eq(propriedades.ocorridoEm, eventos.ocorridoEm),
     );
 
     // O cursor é o ID do evento e o PostgreSQL conserva os microssegundos da data.
     let anterior: { instante: string } | undefined;
     if (cursor !== undefined && cursor !== 'inicio') {
       [anterior] = await db.select({ instante: sql<string>`${eventos.ocorridoEm}::text` }).from(eventos)
-        .where(and(filtro, eq(eventos.idEvento, cursor)));
+        .where(and(filtro, eq(eventos.idEvento, cursor), escopoPropriedade
+          ? exists(db.select({ id: propriedades.idEvento }).from(propriedades)
+            .where(and(escopoPropriedade, eventoDaPropriedade)))
+          : undefined));
       if (!anterior) throw new BadRequestException('Cursor inválido para esta consulta.');
     }
 
-    const listagem = db.select().from(eventos).where(and(filtro, anterior
-      ? sql`(${eventos.ocorridoEm}, ${eventos.idEvento}) < (${anterior.instante}::timestamptz, ${cursor}::uuid)`
-      : undefined))
-      .orderBy(desc(eventos.ocorridoEm), desc(eventos.idEvento));
+    const origem = escopoPropriedade ? propriedades : eventos;
+    const limiteCursor = anterior
+      ? sql`(${origem.ocorridoEm}, ${origem.idEvento}) < (${anterior.instante}::timestamptz, ${cursor}::uuid)`
+      : undefined;
+    const listagem = escopoPropriedade
+      ? db.select(getTableColumns(eventos)).from(propriedades).innerJoin(eventos, eventoDaPropriedade!)
+        .where(and(filtro, escopoPropriedade, limiteCursor))
+        .orderBy(desc(propriedades.ocorridoEm), desc(propriedades.idEvento))
+      : db.select().from(eventos).where(and(filtro, limiteCursor))
+        .orderBy(desc(eventos.ocorridoEm), desc(eventos.idEvento));
     if (cursor === undefined) {
       return listagem.offset(calculatePaginationParams(page ?? 1, limit).offset).limit(limit);
     }

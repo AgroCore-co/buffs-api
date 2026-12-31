@@ -15,7 +15,8 @@ DECLARE
   ];
   compartimentadas text[] := ARRAY['endereco','organizacao','propriedade','usuario','usuarioorganizacao','usuariopropriedade'];
   internas text[] := ARRAY['conviteorganizacao','convitepropriedade'];
-  tabelas text[] := rebanho || operacionais || compartimentadas || internas || ARRAY['raca','auditoriaorganizacao'];
+  historico text[] := ARRAY['auditoriaorganizacao','auditoriapropriedade'];
+  tabelas text[] := rebanho || operacionais || compartimentadas || internas || historico || ARRAY['raca'];
   tabela text;
   relacao oid;
   dono oid;
@@ -32,7 +33,8 @@ DECLARE
     'buffs_autoria_operacao', 'buffs_cancelar_convite', 'buffs_cargo_organizacao',
     'buffs_criar_organizacao', 'buffs_criar_perfil_proprietario', 'buffs_edita_endereco',
     'buffs_emitir_convite', 'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade',
-    'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade', 'buffs_le_endereco',
+    'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade',
+    'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
     'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
   ];
@@ -86,9 +88,9 @@ BEGIN
 
     FOREACH privilegio IN ARRAY ARRAY['SELECT','INSERT'] LOOP
       IF has_table_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
-        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR tabela NOT IN ('organizacao','auditoriaorganizacao')))
+        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR (tabela <> 'organizacao' AND tabela <> ALL(historico))))
         OR has_any_column_privilege(login_api, relacao, privilegio) IS DISTINCT FROM
-        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR tabela NOT IN ('organizacao','auditoriaorganizacao'))) THEN
+        (tabela <> 'etl_jobs' AND tabela <> ALL(internas) AND (privilegio = 'SELECT' OR (tabela <> 'organizacao' AND tabela <> ALL(historico)))) THEN
         RAISE EXCEPTION 'Privilégio % inesperado da API em public.%.', privilegio, tabela;
       END IF;
     END LOOP;
@@ -110,6 +112,7 @@ BEGIN
       WHEN 'conviteorganizacao' THEN ARRAY[]::text[]
       WHEN 'convitepropriedade' THEN ARRAY[]::text[]
       WHEN 'auditoriaorganizacao' THEN ARRAY[]::text[]
+      WHEN 'auditoriapropriedade' THEN ARRAY[]::text[]
       ELSE NULL
     END;
     IF has_table_privilege(login_api, relacao, 'UPDATE') IS DISTINCT FROM (colunas_update IS NULL) THEN
@@ -123,7 +126,7 @@ BEGIN
     END LOOP;
 
     politicas_esperadas := CASE
-      WHEN tabela IN ('raca','auditoriaorganizacao') THEN ARRAY[]::text[]
+      WHEN tabela = 'raca' OR tabela = ANY(historico) THEN ARRAY[]::text[]
       WHEN tabela = ANY(internas) THEN ARRAY[]::text[]
       WHEN tabela = 'etl_jobs' THEN ARRAY['buffs_api_bloqueia_etl:*']
       WHEN tabela = ANY(rebanho) THEN ARRAY['buffs_api_escopo_rebanho:*']
@@ -145,6 +148,7 @@ BEGIN
     ) IS DISTINCT FROM (
       CASE WHEN tabela = 'etl_jobs' OR tabela = ANY(internas) THEN ARRAY[]::text[]
         WHEN tabela = 'auditoriaorganizacao' THEN ARRAY['buffs_api_le_auditoria_org:r']
+        WHEN tabela = 'auditoriapropriedade' THEN ARRAY['buffs_api_le_auditoria_propriedade:r']
         ELSE ARRAY['buffs_api_operacao:*']
       END
     ) THEN
@@ -157,6 +161,9 @@ BEGIN
   LOOP
     IF has_function_privilege(papel, 'public.buffs_validar_escopo_convite(uuid, uuid, uuid[], varchar[])', 'EXECUTE') THEN
       RAISE EXCEPTION 'Papel % pode executar a função interna dos convites.', papel;
+    END IF;
+    IF has_function_privilege(papel, 'public.buffs_propriedades_da_auditoria(uuid, jsonb)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Papel % pode executar a função interna da auditoria.', papel;
     END IF;
   END LOOP;
 
@@ -172,7 +179,7 @@ BEGIN
       OR pg_has_role(login_api, rotina.proowner, 'SET') OR pg_has_role(login_api, rotina.proowner, 'USAGE')
       OR EXISTS (SELECT FROM aclexplode(coalesce(rotina.proacl, acldefault('f', rotina.proowner))) acl WHERE acl.grantee = 0)
       OR has_function_privilege(login_api, rotina.oid, 'EXECUTE') IS DISTINCT FROM
-        (rotina.proname NOT IN ('buffs_auditar_convite','buffs_auditar_vinculos_organizacao')) THEN
+        (rotina.proname NOT IN ('buffs_auditar_convite','buffs_auditar_vinculos_organizacao','buffs_indexar_propriedades_auditoria')) THEN
       RAISE EXCEPTION 'Função privilegiada com configuração inesperada: %.', rotina.oid::regprocedure;
     END IF;
     FOR papel IN SELECT rolname FROM pg_roles WHERE rolname IN ('anon','authenticated','authenticator','service_role') LOOP

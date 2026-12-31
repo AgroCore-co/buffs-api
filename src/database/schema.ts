@@ -769,11 +769,23 @@ export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
   ocorridoEm: timestamp('ocorrido_em', { withTimezone: true, mode: 'string' }).default(sql`clock_timestamp()`).notNull(),
 }, (t) => [
   index('idx_auditoria_organizacao_data').on(t.idOrganizacao, t.ocorridoEm.desc(), t.idEvento.desc()),
+  index('idx_auditoria_organizacao_conta_data')
+    .on(t.idOrganizacao, t.idUsuario, t.ocorridoEm.desc(), t.idEvento.desc()),
   check('auditoriaorganizacao_tipo_check', sql`${t.tipo} IN (
     'CONVITE_EMITIDO', 'CONVITE_ACEITO', 'CONVITE_CANCELADO',
     'VINCULO_ORGANIZACAO_CRIADO', 'VINCULO_ORGANIZACAO_REVOGADO', 'CARGO_ORGANIZACAO_ALTERADO',
     'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO'
   )`),
+]);
+
+export const auditoriapropriedade = pgTable('auditoriapropriedade', {
+  idOrganizacao: uuid('id_organizacao').notNull(),
+  idPropriedade: uuid('id_propriedade').notNull(),
+  ocorridoEm: timestamp('ocorrido_em', { withTimezone: true, mode: 'string' }).notNull(),
+  idEvento: uuid('id_evento').notNull().references(() => auditoriaorganizacao.idEvento, { onDelete: 'cascade' }),
+}, (t) => [
+  primaryKey({ columns: [t.idOrganizacao, t.idPropriedade, t.ocorridoEm, t.idEvento], name: 'auditoriapropriedade_pkey' }),
+  index('idx_auditoriapropriedade_evento').on(t.idEvento),
 ]);
 
 export const usuarioorganizacao = pgTable('usuarioorganizacao', {

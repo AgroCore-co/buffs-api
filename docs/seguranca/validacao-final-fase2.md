@@ -37,7 +37,7 @@ Com o Docker local em execução e as dependências do backend instaladas (`npm 
 npm run test:multitenancy
 ```
 
-O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0020` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A auditoria atual inclui as tabelas de convites e de histórico organizacional. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
+O comando inicia um PostgreSQL 17 descartável, aplica as migrações `0000` a `0021` sobre o esquema de teste com dados sintéticos, executa a auditoria e as regressões SQL e roda a suíte que exercita o isolamento pela API. A auditoria atual inclui os convites, o histórico organizacional e sua projeção por propriedade. A suíte cria seu próprio login PostgreSQL membro de `buffs_api`. O comando usa uma senha temporária e uma porta disponível em `127.0.0.1`, fornece a URL do banco descartável ao Jest e remove o contêiner ao sair. Se alguma etapa falhar, o comando retorna erro.
 
 Para rodar somente a auditoria e as regressões SQL, use `bash test/seguranca/integridade-e-papel-api-postgres.sh`.
 

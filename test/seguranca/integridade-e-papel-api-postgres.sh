@@ -840,6 +840,26 @@ SQL
 "${psql[@]}" < "$root/drizzle/0018_administracao-convites-organizacao.sql"
 "${psql[@]}" < "$root/drizzle/0019_vinculos-ativos-membros.sql"
 "${psql[@]}" < "$root/drizzle/0020_auditoria-organizacao.sql"
+"${psql[@]}" <<'SQL'
+INSERT INTO auditoriaorganizacao (id_evento, id_organizacao, tipo, id_usuario, id_propriedade, propriedades, ocorrido_em)
+VALUES ('21000000-0000-0000-0000-000000000001', '21000000-0000-0000-0000-000000000002',
+  'CONVITE_EMITIDO', '21000000-0000-0000-0000-000000000003', '21000000-0000-0000-0000-000000000004',
+  '[{"idPropriedade":"21000000-0000-0000-0000-000000000004"},{"idPropriedade":"21000000-0000-0000-0000-000000000005"},{"idPropriedade":"inválido"}]',
+  '2025-01-01 12:00:00.123456+00');
+SQL
+"${psql[@]}" < "$root/drizzle/0021_desempenho-auditoria-organizacao.sql"
+"${psql[@]}" <<'SQL'
+DO $$ BEGIN
+  IF (SELECT array_agg(id_propriedade ORDER BY id_propriedade)
+      FROM auditoriapropriedade
+      WHERE id_evento = '21000000-0000-0000-0000-000000000001'
+        AND id_organizacao = '21000000-0000-0000-0000-000000000002'
+        AND ocorrido_em = '2025-01-01 12:00:00.123456+00') IS DISTINCT FROM
+      ARRAY['21000000-0000-0000-0000-000000000004', '21000000-0000-0000-0000-000000000005']::uuid[] THEN
+    RAISE EXCEPTION 'O preenchimento do histórico perdeu ou duplicou propriedades.';
+  END IF;
+END $$;
+SQL
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 

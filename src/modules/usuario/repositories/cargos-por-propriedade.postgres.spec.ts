@@ -225,6 +225,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoMembros);
     const migracaoAuditoria = readFileSync('drizzle/0020_auditoria-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoAuditoria);
+    const migracaoDesempenhoAuditoria = readFileSync('drizzle/0021_desempenho-auditoria-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoDesempenhoAuditoria);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1351,6 +1353,18 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         gravar(15, { tipo: 'CONVITE_EMITIDO', propriedade: null, propriedadesConvidadas: [fazendaA, fazendaRollback] }),
       ]);
 
+      const db = app.get(DatabaseService);
+      for (const consulta of [
+        sql`SELECT DISTINCT id_organizacao FROM auditoriaorganizacao`,
+        sql`SELECT DISTINCT id_organizacao FROM auditoriapropriedade`,
+      ]) {
+        const escopos = () => db.db.execute(consulta);
+        expect((await db.executarComoUsuario({ idUsuario: donoA, idOrganizacao: orgA }, escopos)).rows)
+          .toEqual([{ id_organizacao: orgA }]);
+        expect((await db.executarComoUsuario({ idUsuario: donoA, idOrganizacao: orgB }, escopos)).rows).toEqual([]);
+        expect((await db.executarComoUsuario({ idUsuario: donoA, idOrganizacao: null }, escopos)).rows).toEqual([]);
+      }
+
       const ids = (eventos: Array<{ idEvento: string }>) => eventos.map(evento => evento.idEvento);
       await listar().query({ ...filtros, page: 2, limit: 2 }).expect(200)
         .expect(({ body }) => expect(ids(body)).toEqual([id(2)]));
@@ -1361,6 +1375,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await listar('auth-gerente').query(filtros).expect(403);
       await listar('auth-dono-a', orgB).query(filtros).expect(403);
       await listar().query({ cursor: id(14) }).expect(400);
+      await listar().query({ ...filtros, cursor: id(14) }).expect(400);
       await listar().query({ ...filtros, cursor: id(12) }).expect(400);
       await listar().query({ cursor: 'inicio', page: 1 }).expect(400);
       await listar().query({ cursor: 'invalido' }).expect(400);
