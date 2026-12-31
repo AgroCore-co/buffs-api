@@ -1310,6 +1310,82 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   }, 20000);
 
+  it('combina filtros da auditoria e mantém o cursor isolado e estável entre novas gravações', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const rota = '/organizacoes/auditoria';
+      const token = (sub: string) => 'Bearer ' + sign({ sub }, segredo);
+      const listar = (sub = 'auth-dono-a', org = orgA) =>
+        api.get(rota).set('Authorization', token(sub)).set('X-Organizacao-Id', org);
+      const tipo = 'CARGO_PROPRIEDADE_ALTERADO';
+      const filtros = { de: '2025-03-10', ate: '2025-03-10', tipo, idUsuario: gerente, idPropriedade: fazendaA };
+      const id = (numero: number) => '33000000-0000-4000-8000-' + String(numero).padStart(12, '0');
+      const gravar = (numero: number, campos: {
+        instante?: string; organizacao?: string; usuario?: string; propriedade?: string | null;
+        tipo?: string; propriedadesConvidadas?: string[];
+      } = {}) => pool.query(`
+        INSERT INTO auditoriaorganizacao
+          (id_evento,id_organizacao,tipo,id_usuario,id_propriedade,ocorrido_em,propriedades)
+        VALUES ($1,$2,$3,$4,$5,$6,$7)
+      `, [
+        id(numero), campos.organizacao ?? orgA, campos.tipo ?? tipo, campos.usuario ?? gerente,
+        campos.propriedade === undefined ? fazendaA : campos.propriedade,
+        campos.instante ?? '2025-03-10T23:59:59.999998Z',
+        campos.propriedadesConvidadas ? JSON.stringify(campos.propriedadesConvidadas.map(idPropriedade => ({
+          idPropriedade, cargo: Cargo.GERENTE,
+        }))) : null,
+      ]);
+      await Promise.all([
+        gravar(4), gravar(3), gravar(2, { instante: '2025-03-10T23:59:59.999997Z' }),
+        gravar(10, { tipo: 'VINCULO_PROPRIEDADE_CRIADO' }), gravar(11, { usuario: funcionario }),
+        gravar(12, { propriedade: fazendaRollback }), gravar(13, { instante: '2025-03-11T00:00:00Z' }),
+        gravar(14, { organizacao: orgB, propriedade: fazendaB }),
+        gravar(15, { tipo: 'CONVITE_EMITIDO', propriedade: null, propriedadesConvidadas: [fazendaA, fazendaRollback] }),
+      ]);
+
+      const ids = (eventos: Array<{ idEvento: string }>) => eventos.map(evento => evento.idEvento);
+      await listar().query({ ...filtros, page: 2, limit: 2 }).expect(200)
+        .expect(({ body }) => expect(ids(body)).toEqual([id(2)]));
+      await listar().query({ ...filtros, tipo: 'CONVITE_EMITIDO', idPropriedade: fazendaA.toUpperCase() }).expect(200)
+        .expect(({ body }) => expect(ids(body)).toEqual([id(15)]));
+      await listar('auth-dono-b', orgB).query({ ...filtros, idPropriedade: fazendaB }).expect(200)
+        .expect(({ body }) => expect(ids(body)).toEqual([id(14)]));
+      await listar('auth-gerente').query(filtros).expect(403);
+      await listar('auth-dono-a', orgB).query(filtros).expect(403);
+      await listar().query({ cursor: id(14) }).expect(400);
+      await listar().query({ ...filtros, cursor: id(12) }).expect(400);
+      await listar().query({ cursor: 'inicio', page: 1 }).expect(400);
+      await listar().query({ cursor: 'invalido' }).expect(400);
+      await listar().query({ de: '2025-03-11', ate: '2025-03-10' }).expect(400);
+      await listar().query({ tipo: 'INEXISTENTE' }).expect(400);
+
+      const { body: primeira } = await listar().query({ ...filtros, cursor: 'inicio', limit: 1 }).expect(200);
+      expect(ids(primeira.data)).toEqual([id(4)]);
+      expect(primeira.proximoCursor).toBe(id(4));
+      await gravar(5, { instante: '2025-03-10T23:59:59.999999Z' });
+      await listar().query({ ...filtros, cursor: 'inicio', limit: 1 }).expect(200)
+        .expect(({ body }) => expect(ids(body.data)).toEqual([id(5)]));
+      const { body: segunda } = await listar().query({ ...filtros, cursor: primeira.proximoCursor, limit: 1 }).expect(200);
+      expect(ids(segunda.data)).toEqual([id(3)]);
+      expect(segunda.proximoCursor).toBe(id(3));
+      await listar().query({ ...filtros, cursor: segunda.proximoCursor, limit: 1 }).expect(200)
+        .expect(({ body }) => {
+          expect(ids(body.data)).toEqual([id(2)]);
+          expect(body.proximoCursor).toBeNull();
+        });
+    } finally {
+      await app.close();
+    }
+  }, 20000);
+
   it('isola as planilhas de búfalos por organização e indica as linhas com brinco duplicado', async () => {
     const segredo = 'segredo-local-de-teste';
     const modulo = await Test.createTestingModule({ imports: [AppModule] })

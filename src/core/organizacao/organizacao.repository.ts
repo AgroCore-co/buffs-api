@@ -1,8 +1,9 @@
 import { BadRequestException, ConflictException, ForbiddenException, GoneException, Injectable, NotFoundException } from '@nestjs/common';
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gte, lte, or, sql } from 'drizzle-orm';
 import { DatabaseService } from '../database/database.service';
 import { auditoriaorganizacao, organizacao, usuarioorganizacao } from '../../database/schema';
 import type { Cargo, CargoFuncionario } from '../../modules/usuario/enums/cargo.enum';
+import { calculatePaginationParams } from '../utils/pagination.utils';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type PropriedadeConvidada = { idPropriedade: string; cargo: CargoFuncionario };
@@ -16,6 +17,16 @@ type ConviteAdministrado = ConviteEmitido & {
   canceladoPor: string | null;
   estado: 'PENDENTE' | 'ACEITO' | 'EXPIRADO' | 'CANCELADO';
   propriedades: Array<PropriedadeConvidada & { nome: string }>;
+};
+type ConsultaAuditoria = {
+  page?: number;
+  limit?: number;
+  de?: string;
+  ate?: string;
+  tipo?: typeof auditoriaorganizacao.$inferSelect.tipo;
+  idUsuario?: string;
+  idPropriedade?: string;
+  cursor?: string;
 };
 
 export async function criarOrganizacaoComAdministrador(tx: Transacao, nome: string): Promise<string> {
@@ -134,17 +145,54 @@ export class OrganizacaoRepository {
     }
   }
 
-  async listarAuditoria(idOrganizacao: string, limite: number, deslocamento: number) {
-    const { rows: [vinculo] } = await this.database.db.execute<{ cargo: string | null }>(
-      sql`SELECT buffs_cargo_organizacao(${idOrganizacao}::uuid) AS cargo`,
-    );
+  async listarAuditoria(idOrganizacao: string, consulta: ConsultaAuditoria) {
+    const { page, limit = 10, de, ate, tipo, idUsuario, idPropriedade, cursor } = consulta;
+    if (page !== undefined && cursor !== undefined) {
+      throw new BadRequestException('Informe page ou cursor.');
+    }
+    const inicio = de?.length === 10 ? `${de}T00:00:00Z` : de;
+    const fim = ate?.length === 10 ? `${ate}T23:59:59.999999Z` : ate;
+    const periodoValido = inicio && fim ? sql`${inicio}::timestamptz <= ${fim}::timestamptz` : sql`true`;
+    const { rows: [vinculo] } = await this.database.db.execute<{ cargo: string | null; periodoValido: boolean }>(sql`
+      SELECT buffs_cargo_organizacao(${idOrganizacao}::uuid) AS cargo, ${periodoValido} AS "periodoValido"
+    `);
     if (vinculo.cargo !== 'ADMIN') {
       throw new ForbiddenException('Apenas administradores podem consultar a auditoria da organização.');
     }
-    return this.database.db.select().from(auditoriaorganizacao)
-      .where(eq(auditoriaorganizacao.idOrganizacao, idOrganizacao))
-      .orderBy(desc(auditoriaorganizacao.ocorridoEm), desc(auditoriaorganizacao.idEvento))
-      .offset(deslocamento).limit(limite);
+    if (!vinculo.periodoValido) throw new BadRequestException('O início do período deve ser anterior ou igual ao fim.');
+
+    const eventos = auditoriaorganizacao;
+    const db = this.database.db;
+    const filtro = and(
+      eq(eventos.idOrganizacao, idOrganizacao),
+      inicio ? gte(eventos.ocorridoEm, inicio) : undefined,
+      fim ? lte(eventos.ocorridoEm, fim) : undefined,
+      tipo ? eq(eventos.tipo, tipo) : undefined,
+      idUsuario ? eq(eventos.idUsuario, idUsuario) : undefined,
+      idPropriedade ? or(
+        eq(eventos.idPropriedade, idPropriedade),
+        sql`${eventos.propriedades} @> ${JSON.stringify([{ idPropriedade: idPropriedade.toLowerCase() }])}::jsonb`,
+      ) : undefined,
+    );
+
+    // O cursor é o ID do evento e o PostgreSQL conserva os microssegundos da data.
+    let anterior: { instante: string } | undefined;
+    if (cursor !== undefined && cursor !== 'inicio') {
+      [anterior] = await db.select({ instante: sql<string>`${eventos.ocorridoEm}::text` }).from(eventos)
+        .where(and(filtro, eq(eventos.idEvento, cursor)));
+      if (!anterior) throw new BadRequestException('Cursor inválido para esta consulta.');
+    }
+
+    const listagem = db.select().from(eventos).where(and(filtro, anterior
+      ? sql`(${eventos.ocorridoEm}, ${eventos.idEvento}) < (${anterior.instante}::timestamptz, ${cursor}::uuid)`
+      : undefined))
+      .orderBy(desc(eventos.ocorridoEm), desc(eventos.idEvento));
+    if (cursor === undefined) {
+      return listagem.offset(calculatePaginationParams(page ?? 1, limit).offset).limit(limit);
+    }
+    const linhas = await listagem.limit(limit + 1);
+    const eventosDaPagina = linhas.slice(0, limit);
+    return { data: eventosDaPagina, proximoCursor: linhas.length > limit ? eventosDaPagina[limit - 1].idEvento : null };
   }
 
   async removerMembro(idOrganizacao: string, solicitante: string, membro: string) {

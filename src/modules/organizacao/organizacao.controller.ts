@@ -7,8 +7,7 @@ import { User } from '../auth/decorators/user.decorator';
 import { Cargo, CARGOS_FUNCIONARIO, type CargoFuncionario } from '../usuario/enums/cargo.enum';
 import { contextoOrganizacao, ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
 import { OrganizacaoRepository } from '../../core/organizacao/organizacao.repository';
-import { PaginationDto } from '../../core/dto/pagination.dto';
-import { calculatePaginationParams } from '../../core/utils/pagination.utils';
+import { ConsultarAuditoriaDto } from './consultar-auditoria.dto';
 
 class CriarOrganizacaoDto {
   @IsString()
@@ -102,9 +101,8 @@ export class OrganizacaoController {
 
   @Get('auditoria')
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })
-  listarAuditoria(@Query() { page = 1, limit = 10 }: PaginationDto) {
-    const { offset } = calculatePaginationParams(page, limit);
-    return this.organizacoes.listarAuditoria(this.organizacaoAtual(), limit, offset);
+  listarAuditoria(@Query() consulta: ConsultarAuditoriaDto) {
+    return this.organizacoes.listarAuditoria(this.organizacaoAtual(), consulta);
   }
 
   @Delete('membros/:idUsuario')

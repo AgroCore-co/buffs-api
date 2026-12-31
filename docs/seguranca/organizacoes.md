@@ -33,7 +33,11 @@ A migração `0018_administracao-convites-organizacao.sql` mantém a autoria e a
 
 A migração `0020_auditoria-organizacao.sql` registra emissões, aceites e cancelamentos de convites, criações e revogações de vínculos e mudanças de cargo. O evento é gravado na mesma transação da operação. A revogação de um membro também registra os vínculos locais removidos em cascata. Alterações sem mudança efetiva de cargo ficam fora do histórico.
 
-`GET /organizacoes/auditoria` lista os eventos da organização selecionada para seus administradores, do mais recente ao mais antigo. A rota aceita `page` e `limit`. Cada evento identifica o ator, a conta afetada e, conforme o tipo, a propriedade, o convite, os cargos anterior e novo ou os cargos por propriedade do convite. Operações administrativas no banco sem identidade de requisição podem aparecer sem ator.
+`GET /organizacoes/auditoria` lista os eventos da organização selecionada para seus administradores, do mais recente ao mais antigo. Cada evento identifica o ator, a conta afetada e, conforme o tipo, a propriedade, o convite, os cargos anterior e novo ou os cargos por propriedade do convite. Operações administrativas no banco sem identidade de requisição podem aparecer sem ator.
+
+- Combine `de`, `ate`, `tipo`, `idUsuario` e `idPropriedade`. Datas no formato `AAAA-MM-DD` incluem o dia inteiro em UTC. Instantes devem estar em ISO 8601 com fuso explícito. Os dois limites são inclusivos. `idUsuario` filtra a conta afetada, e `idPropriedade` inclui eventos de convites que citam a propriedade.
+- Com `page` e `limit`, a resposta continua sendo uma lista. Para paginar por cursor, envie `cursor=inicio` e use o `proximoCursor` retornado na requisição seguinte, com os mesmos filtros. A resposta nesse modo contém `data` e `proximoCursor`, que vale `null` na última página. `limit` funciona nos dois modos. Enviar `page` e `cursor` juntos retorna HTTP 400.
+- O cursor retoma a consulta depois do último evento recebido, com data e ID como critérios de ordenação. Novos eventos mais recentes ficam disponíveis ao reiniciar a consulta. Cursores inexistentes ou fora do escopo da consulta retornam HTTP 400.
 
 O papel de execução da API tem acesso de leitura via RLS. A escrita é feita pelas funções dos gatilhos. O histórico começa com a migração. Execute `npm run test:multitenancy` para verificar rollback, aceite concorrente e isolamento entre organizações.
 

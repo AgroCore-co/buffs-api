@@ -749,10 +749,16 @@ export const organizacao = pgTable('organizacao', {
   createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
 });
 
+export const TIPOS_AUDITORIA_ORGANIZACAO = [
+  'CONVITE_EMITIDO', 'CONVITE_ACEITO', 'CONVITE_CANCELADO',
+  'VINCULO_ORGANIZACAO_CRIADO', 'VINCULO_ORGANIZACAO_REVOGADO', 'CARGO_ORGANIZACAO_ALTERADO',
+  'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO',
+] as const;
+
 export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
   idEvento: uuid('id_evento').defaultRandom().primaryKey(),
   idOrganizacao: uuid('id_organizacao').notNull(),
-  tipo: varchar({ length: 40 }).notNull(),
+  tipo: varchar({ length: 40, enum: TIPOS_AUDITORIA_ORGANIZACAO }).notNull(),
   idAtor: uuid('id_ator'),
   idUsuario: uuid('id_usuario').notNull(),
   idPropriedade: uuid('id_propriedade'),
