@@ -9,6 +9,7 @@ import { contextoOrganizacao, ForaDoEscopoOrganizacao } from '../../core/organiz
 import { OrganizacaoRepository } from '../../core/organizacao/organizacao.repository';
 import { ConsultarAuditoriaDto } from './consultar-auditoria.dto';
 import { ConsultarConvitesEmitidosDto } from './consultar-convites-emitidos.dto';
+import { ConsultarMembrosDto } from './consultar-membros.dto';
 
 class CriarOrganizacaoDto {
   @IsString()
@@ -95,9 +96,9 @@ export class OrganizacaoController {
 
   @Get('membros')
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })
-  listarMembros() {
+  listarMembros(@Query() consulta: ConsultarMembrosDto) {
     this.organizacaoAtual();
-    return this.organizacoes.listarMembros();
+    return this.organizacoes.listarMembros(consulta);
   }
 
   @Get('auditoria')

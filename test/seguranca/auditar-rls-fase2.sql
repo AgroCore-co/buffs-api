@@ -36,7 +36,8 @@ DECLARE
     'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade',
     'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
-    'buffs_paginar_convites_emitidos', 'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
+    'buffs_paginar_convites_emitidos', 'buffs_paginar_membros_propriedades',
+    'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
   ];
   rotinas_atuais text[];
 BEGIN
@@ -165,6 +166,9 @@ BEGIN
     IF has_function_privilege(papel, 'public.buffs_propriedades_da_auditoria(uuid, jsonb)', 'EXECUTE') THEN
       RAISE EXCEPTION 'Papel % pode executar a função interna da auditoria.', papel;
     END IF;
+    IF has_function_privilege(papel, 'public.buffs_vinculos_ativos_membros(uuid, uuid, varchar)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Papel % pode executar a função interna dos vínculos.', papel;
+    END IF;
   END LOOP;
 
   SELECT array_agg(proname::text ORDER BY proname) INTO rotinas_atuais
@@ -175,8 +179,9 @@ BEGIN
   FOR rotina IN SELECT oid, proname, proowner, proconfig, proacl FROM pg_proc
     WHERE pronamespace = 'public'::regnamespace AND prosecdef
   LOOP
-    IF rotina.proconfig IS DISTINCT FROM (CASE rotina.proname
-      WHEN 'buffs_paginar_convites_emitidos' THEN ARRAY['search_path=pg_catalog','plan_cache_mode=force_custom_plan']
+    IF rotina.proconfig IS DISTINCT FROM (CASE
+      WHEN rotina.proname IN ('buffs_paginar_convites_emitidos','buffs_paginar_membros_propriedades')
+        THEN ARRAY['search_path=pg_catalog','plan_cache_mode=force_custom_plan']
       ELSE ARRAY['search_path=pg_catalog'] END)
       OR pg_has_role(login_api, rotina.proowner, 'SET') OR pg_has_role(login_api, rotina.proowner, 'USAGE')
       OR EXISTS (SELECT FROM aclexplode(coalesce(rotina.proacl, acldefault('f', rotina.proowner))) acl WHERE acl.grantee = 0)

@@ -229,6 +229,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoDesempenhoAuditoria);
     const migracaoPaginacaoConvites = readFileSync('drizzle/0022_paginacao-convites-emitidos.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoPaginacaoConvites);
+    const migracaoPaginacaoMembros = readFileSync('drizzle/0023_paginacao-membros-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoPaginacaoMembros);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1084,6 +1086,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .set('X-Organizacao-Id', a.organizacao).expect(404);
 
       const membros = '/organizacoes/membros';
+      const listarMembros = (destino: typeof a) => api.get(membros)
+        .set('Authorization', destino.token).set('X-Organizacao-Id', destino.organizacao);
       const vinculoLocal = `/usuarios/funcionarios/${membro}/propriedade/`;
       const cargoLocal = `/usuarios/${membro}/cargo`;
       const listarEquipe = (idPropriedade: string) => api.get('/usuarios/funcionarios/propriedade/' + idPropriedade)
@@ -1110,9 +1114,43 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await api.get(membros).set('Authorization', tokenMembro).set('X-Organizacao-Id', b.organizacao).expect(403);
       await api.get(membros).set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao).expect(403);
 
+      // A página preserva os itens e a ordem da listagem anterior, incluindo os vínculos de outras fazendas locais.
+      const { body: legado } = await listarMembros(b).expect(200);
+      const { body: primeira } = await listarMembros(b).query({ cursor: 'inicio', limit: 1 }).expect(200);
+      expect(primeira).toEqual({ data: legado.slice(0, 1), proximoCursor: legado[0].idUsuario });
+      await listarMembros(b).query({ cursor: primeira.proximoCursor, limit: 1 }).expect(200)
+        .expect(({ body }) => expect(body).toEqual({ data: legado.slice(1), proximoCursor: null }));
+      const filtroB = { idPropriedade: b.propriedade, cargoOrganizacao: 'MEMBRO', cargoPropriedade: 'FUNCIONARIO' };
+      const itemMembro = legado.find(item => item.idUsuario === membro);
+      await listarMembros(b).query(filtroB).expect(200)
+        .expect(({ body }) => expect(body).toEqual({ data: [itemMembro], proximoCursor: null }));
+      await listarMembros(b).query({ idPropriedade: b.propriedade, cargoOrganizacao: 'ADMIN', cargoPropriedade: 'PROPRIETARIO' })
+        .expect(200).expect(({ body }) => expect(body.data).toEqual(legado.filter(item => item.cargo === 'ADMIN')));
+      for (const filtros of [
+        { ...filtroB, cargoPropriedade: 'VETERINARIO' },
+        { ...filtroB, idPropriedade: b3.propriedade },
+        { ...filtroB, idPropriedade: a.propriedade },
+      ]) {
+        await listarMembros(b).query(filtros).expect(200).expect({ data: [], proximoCursor: null });
+      }
+      await listarMembros(b).query({ cargoPropriedade: 'VETERINARIO', cursor: membro, idPropriedade: b.propriedade })
+        .expect(400);
+      await listarMembros(b).query({ cargoOrganizacao: 'INEXISTENTE' }).expect(400);
+      await listarMembros(b).query({ cursor: 'invalido' }).expect(400);
+      await listarMembros(b).query({ limit: 101 }).expect(400);
+      await listarMembros({ ...b, token: tokenMembro }).query({ cursor: 'inicio' }).expect(403);
+      const consultaSemGuard = () => db.db.execute(sql`SELECT * FROM buffs_paginar_membros_propriedades(
+        NULL::uuid, NULL::varchar, NULL::varchar, NULL::uuid, 2
+      )`);
+      await expect(db.executarComoUsuario({ idUsuario: membro, idOrganizacao: b.organizacao }, consultaSemGuard))
+        .rejects.toMatchObject({ cause: { code: '42501' } });
+      await expect(db.executarComoUsuario({ idUsuario: administradorB, idOrganizacao: null }, consultaSemGuard))
+        .rejects.toMatchObject({ cause: { code: '42501' } });
+
       const { rows: [{ id_dono: administradorA }] } = await pool.query(
         'SELECT id_dono FROM propriedade WHERE id_propriedade = $1', [a.propriedade],
       );
+      await listarMembros(b).query({ cursor: administradorA }).expect(400);
       await pool.query("INSERT INTO usuarioorganizacao (id_organizacao, id_usuario, cargo) VALUES ($1,$2,'ADMIN')",
         [b.organizacao, administradorA]);
       try {
@@ -1121,6 +1159,11 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
           .expect(({ body }) => expect(body).toContainEqual({
             idUsuario: administradorA, cargo: 'ADMIN', propriedades: [],
           }));
+        await listarMembros({ ...b, token: a.token }).query({ cargoOrganizacao: 'ADMIN' }).expect(200)
+          .expect(({ body }) => expect(body.data).toContainEqual({
+            idUsuario: administradorA, cargo: 'ADMIN', propriedades: [],
+          }));
+        await listarMembros(a).query({ idPropriedade: b.propriedade }).expect(200).expect({ data: [], proximoCursor: null });
         await api.patch(cargoLocal).set('Authorization', a.token).set('X-Organizacao-Id', b.organizacao)
           .send({ idPropriedade: b.propriedade, cargo: Cargo.GERENTE }).expect(404);
       } finally {
@@ -1147,6 +1190,11 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
 
       await api.patch(cargoLocal).set('Authorization', b.token)
         .send({ idPropriedade: b.propriedade, cargo: Cargo.GERENTE }).expect(200);
+      await listarMembros(b).query(filtroB).expect(200).expect({ data: [], proximoCursor: null });
+      await listarMembros(b).query({ ...filtroB, cargoPropriedade: 'GERENTE' }).expect(200)
+        .expect(({ body }) => expect(body.data).toEqual([{
+          ...itemMembro, propriedades: [{ ...vinculoB1, cargo: Cargo.GERENTE }, vinculoB2],
+        }]));
       await conferirVinculos(b, [{ ...vinculoB1, cargo: Cargo.GERENTE }, vinculoB2]);
       await listarEquipe(b.propriedade).expect(200);
       await listarEquipe(b2.propriedade).expect(403);
@@ -1167,6 +1215,11 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .set('X-Organizacao-Id', b.organizacao).expect(200);
 
       await api.delete('/organizacoes/membros/' + membro).set('Authorization', b.token).expect(204);
+      await listarMembros(b).query({ cursor: membro }).expect(400);
+      await listarMembros(a).query({ ...filtroB, idPropriedade: a.propriedade }).expect(200)
+        .expect(({ body }) => expect(body.data).toContainEqual({
+          idUsuario: membro, cargo: 'MEMBRO', propriedades: [vinculoA],
+        }));
       await historico(b).expect(200).expect(({ body }) => {
         const eventos = body.filter(evento => evento.idUsuario === membro);
         expect(eventos.filter(evento => evento.tipo === 'CARGO_PROPRIEDADE_ALTERADO')).toEqual([

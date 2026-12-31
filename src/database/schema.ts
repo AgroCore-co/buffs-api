@@ -796,6 +796,7 @@ export const usuarioorganizacao = pgTable('usuarioorganizacao', {
 }, (t) => [
   primaryKey({ columns: [t.idOrganizacao, t.idUsuario] }),
   index('idx_usuarioorganizacao_usuario').on(t.idUsuario, t.idOrganizacao),
+  index('idx_usuarioorganizacao_cargo_membro').on(t.idOrganizacao, t.cargo, t.idUsuario),
   check('usuarioorganizacao_cargo_check', sql`${t.cargo} IN ('ADMIN', 'MEMBRO')`),
 ]);
 
@@ -840,6 +841,8 @@ export const propriedade = pgTable(
   (table) => [
     unique('uq_propriedade_organizacao').on(table.idPropriedade, table.idOrganizacao),
     index('idx_propriedade_organizacao').on(table.idOrganizacao),
+    index('idx_propriedade_org_titular_ativa').on(table.idOrganizacao, table.idDono)
+      .where(sql`${table.deletedAt} IS NULL AND ${table.idDono} IS NOT NULL`),
     index('idx_propriedade_endereco').on(table.idEndereco),
     foreignKey({ columns: [table.idOrganizacao], foreignColumns: [organizacao.idOrganizacao], name: 'fk_propriedade_organizacao' }),
     foreignKey({
@@ -1038,6 +1041,7 @@ export const usuariopropriedade = pgTable(
   },
   (table) => [
     index('idx_usuariopropriedade_membro_org').on(table.idOrganizacao, table.idUsuario),
+    index('idx_usuariopropriedade_fazenda_cargo_membro').on(table.idOrganizacao, table.idPropriedade, table.cargo, table.idUsuario),
     foreignKey({
       columns: [table.idPropriedade, table.idOrganizacao],
       foreignColumns: [propriedade.idPropriedade, propriedade.idOrganizacao],

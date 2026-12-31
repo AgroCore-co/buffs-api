@@ -20,6 +20,16 @@ export type ConsultaConvitesEmitidos = {
   limit?: number;
 };
 
+export const CARGOS_ORGANIZACAO = ['ADMIN', 'MEMBRO'] as const;
+
+export type ConsultaMembros = {
+  idPropriedade?: string;
+  cargoOrganizacao?: (typeof CARGOS_ORGANIZACAO)[number];
+  cargoPropriedade?: Cargo;
+  cursor?: string;
+  limit?: number;
+};
+
 type ConviteAdministrado = ConviteEmitido & {
   idUsuario: string;
   criadoPor: string;
@@ -159,22 +169,34 @@ export class OrganizacaoRepository {
     }
   }
 
-  async listarMembros() {
+  async listarMembros(consulta: ConsultaMembros = {}) {
+    const { idPropriedade, cargoOrganizacao, cargoPropriedade, cursor, limit } = consulta;
+    const paginar = [idPropriedade, cargoOrganizacao, cargoPropriedade, cursor, limit].some(valor => valor !== undefined);
+    const tamanho = limit ?? 50;
+    const anterior = cursor === 'inicio' ? null : cursor ?? null;
+    const origem = paginar ? sql`buffs_paginar_membros_propriedades(${idPropriedade ?? null}::uuid,
+      ${cargoOrganizacao ?? null}::varchar, ${cargoPropriedade ?? null}::varchar, ${anterior}::uuid, ${tamanho + 1}::integer)`
+      : sql`buffs_listar_membros_propriedades()`;
     try {
       const { rows } = await this.database.db.execute<{
         idUsuario: string;
         cargo: typeof usuarioorganizacao.$inferSelect.cargo;
         propriedades: Array<{ idPropriedade: string; nome: string; cargo: Cargo }>;
       }>(sql`
-        SELECT id_usuario AS "idUsuario", cargo, propriedades FROM buffs_listar_membros_propriedades()
+        SELECT id_usuario AS "idUsuario", cargo, propriedades
+        FROM ${origem} ${paginar ? sql`ORDER BY id_usuario` : sql.empty()}
       `);
-      return rows;
+      if (!paginar) return rows;
+      const data = rows.slice(0, tamanho);
+      return { data, proximoCursor: rows.length > tamanho ? data[tamanho - 1].idUsuario : null };
     } catch (erro) {
       const falha = erro as { cause?: { code?: string }; code?: string } | null;
-      if ((falha?.cause?.code ?? falha?.code) === '42501') {
-        throw new ForbiddenException('Apenas administradores podem listar membros da organização.');
+      switch (falha?.cause?.code ?? falha?.code) {
+        case '42501': throw new ForbiddenException('Apenas administradores podem listar membros da organização.');
+        case 'P0400': throw new BadRequestException('Cursor inválido para esta consulta.');
+        case '22023': throw new BadRequestException('Filtros ou limite inválidos para esta consulta.');
+        default: throw erro;
       }
-      throw erro;
     }
   }
 

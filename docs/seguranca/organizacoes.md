@@ -10,6 +10,12 @@
 
 A migração `0019_vinculos-ativos-membros.sql` limita a consulta administrativa à organização ativa. A atribuição, a alteração e a remoção de cargos locais continuam nas rotas existentes. São elas `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, `PATCH /usuarios/:id/cargo` e `DELETE /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`. O `PATCH` recebe `idPropriedade` e `cargo` no corpo. As permissões locais são consultadas a cada requisição, de modo que a mudança vale com o mesmo token.
 
+### Filtros e paginação de membros
+
+A partir da migração `0023`, `GET /organizacoes/membros` aceita `idPropriedade`, `cargoOrganizacao` (`ADMIN` ou `MEMBRO`) e `cargoPropriedade` (`PROPRIETARIO`, `GERENTE`, `FUNCIONARIO` ou `VETERINARIO`). Ao combinar propriedade e cargo local, ambos devem corresponder ao mesmo vínculo ativo. O filtro seleciona os membros e cada item retorna todas as propriedades ativas do membro na organização.
+
+Sem parâmetros, a rota retorna o array completo. Com parâmetros de consulta, retorna `{ data, proximoCursor }` em ordem crescente de `idUsuario`. Use `cursor=inicio` ou omita o cursor para a primeira página. `limit` aceita de 1 a 100 e tem valor padrão 50. Continue com o `proximoCursor` e os mesmos filtros. A última página retorna `proximoCursor: null`. Se o membro sair da organização ou deixar de corresponder aos filtros, o cursor retorna HTTP 400.
+
 ## Convites para contas existentes
 
 A migração `0017_convites-organizacao.sql` cria os convites e seus vínculos por propriedade. As duas tabelas têm RLS ativo e os papéis de execução acessam os dados apenas pelas funções previstas no PostgreSQL.
