@@ -753,6 +753,7 @@ export const TIPOS_AUDITORIA_ORGANIZACAO = [
   'CONVITE_EMITIDO', 'CONVITE_ACEITO', 'CONVITE_CANCELADO',
   'VINCULO_ORGANIZACAO_CRIADO', 'VINCULO_ORGANIZACAO_REVOGADO', 'CARGO_ORGANIZACAO_ALTERADO',
   'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO',
+  'TITULARIDADE_PROPRIEDADE_TRANSFERIDA',
 ] as const;
 
 export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
@@ -762,6 +763,7 @@ export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
   idAtor: uuid('id_ator'),
   idUsuario: uuid('id_usuario').notNull(),
   idPropriedade: uuid('id_propriedade'),
+  idTitularAnterior: uuid('id_titular_anterior'),
   idConvite: uuid('id_convite'),
   cargoAnterior: varchar('cargo_anterior', { length: 50 }),
   cargoNovo: varchar('cargo_novo', { length: 50 }),
@@ -774,8 +776,13 @@ export const auditoriaorganizacao = pgTable('auditoriaorganizacao', {
   check('auditoriaorganizacao_tipo_check', sql`${t.tipo} IN (
     'CONVITE_EMITIDO', 'CONVITE_ACEITO', 'CONVITE_CANCELADO',
     'VINCULO_ORGANIZACAO_CRIADO', 'VINCULO_ORGANIZACAO_REVOGADO', 'CARGO_ORGANIZACAO_ALTERADO',
-    'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO'
+    'VINCULO_PROPRIEDADE_CRIADO', 'VINCULO_PROPRIEDADE_REVOGADO', 'CARGO_PROPRIEDADE_ALTERADO',
+    'TITULARIDADE_PROPRIEDADE_TRANSFERIDA'
   )`),
+  check('auditoriaorganizacao_titularidade_check', sql`
+    ${t.tipo} <> 'TITULARIDADE_PROPRIEDADE_TRANSFERIDA'
+    OR (${t.idPropriedade} IS NOT NULL AND ${t.idTitularAnterior} IS NOT NULL AND ${t.idTitularAnterior} <> ${t.idUsuario})
+  `),
 ]);
 
 export const auditoriapropriedade = pgTable('auditoriapropriedade', {

@@ -204,6 +204,10 @@ export class PropriedadeRepositoryDrizzle {
     }
   }
 
+  async transferirTitularidade(id: string, idNovoTitular: string): Promise<void> {
+    await this.databaseService.db.execute(sql`SELECT buffs_transferir_titularidade(${id}::uuid, ${idNovoTitular}::uuid)`);
+  }
+
   /**
    * Remove uma propriedade
    */

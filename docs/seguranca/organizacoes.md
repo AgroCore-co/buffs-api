@@ -26,6 +26,14 @@ A saída do último administrador ou de um titular retorna HTTP 409. A titularid
 
 A auditoria registra `VINCULO_ORGANIZACAO_REVOGADO` e as revogações por propriedade com a própria conta como autora. Se uma transação for revertida, o vínculo e seu histórico voltam ao estado anterior.
 
+### Transferência de titularidade
+
+A migração `0026` adiciona `PATCH /propriedades/:id/titularidade`. Envie `{"idNovoTitular":"<uuid>"}`. A conta autenticada precisa ser titular atual da propriedade e administradora da organização ativa. O novo titular precisa ter vínculo com a mesma organização. A operação retorna HTTP 204 e preserva os cargos organizacionais e os vínculos explícitos de propriedade. Propriedades removidas podem mudar de titular e continuam removidas.
+
+O PostgreSQL serializa a transferência com a saída, a revogação e a troca de cargos da organização. As permissões de titular refletem a mudança na requisição seguinte com o mesmo token. Se o titular anterior tiver um vínculo local explícito, ele passa a ter as permissões desse cargo.
+
+Cada alteração grava `TITULARIDADE_PROPRIEDADE_TRANSFERIDA` na mesma transação e informa `idAtor`, `idPropriedade`, `idTitularAnterior` e `idUsuario` (o novo titular). Na consulta de auditoria, o filtro de conta desse evento corresponde ao novo titular. Solicitar a transferência para o próprio titular retorna HTTP 204 sem gerar um evento.
+
 ### Filtros e paginação de membros
 
 A partir da migração `0023`, `GET /organizacoes/membros` aceita `idPropriedade`, `cargoOrganizacao` (`ADMIN` ou `MEMBRO`) e `cargoPropriedade` (`PROPRIETARIO`, `GERENTE`, `FUNCIONARIO` ou `VETERINARIO`). Ao combinar propriedade e cargo local, ambos devem corresponder ao mesmo vínculo ativo. O filtro seleciona os membros e cada item retorna todas as propriedades ativas do membro na organização.

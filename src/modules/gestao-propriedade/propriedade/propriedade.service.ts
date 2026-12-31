@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, HttpException } from '@nestjs/common';
+import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException, HttpException, ConflictException, ForbiddenException } from '@nestjs/common';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
 import { CreatePropriedadeDto } from './dto/create-propriedade.dto';
@@ -80,6 +80,21 @@ export class PropriedadeService {
 
     const propriedadeAtualizada = await this.propriedadeRepo.atualizar(id, updatePropriedadeDto);
     return formatDateFields(propriedadeAtualizada);
+  }
+
+  async transferirTitularidade(id: string, idNovoTitular: string): Promise<void> {
+    try {
+      await this.propriedadeRepo.transferirTitularidade(id, idNovoTitular);
+    } catch (erro) {
+      const falha = erro as { cause?: { code?: string }; code?: string } | null;
+      switch (falha?.cause?.code ?? falha?.code) {
+        case '42501': throw new ForbiddenException('A transferência exige o titular atual com cargo de administrador na organização.');
+        case 'P0002': throw new NotFoundException('Propriedade não encontrada na organização.');
+        case 'P0404': throw new NotFoundException('Novo titular sem vínculo na organização.');
+        case '40001': throw new ConflictException('A titularidade ou um vínculo mudou durante a operação.');
+        default: throw erro;
+      }
+    }
   }
 
   /**

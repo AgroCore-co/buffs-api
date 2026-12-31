@@ -1,12 +1,19 @@
 import { Controller, Post, Body, UseGuards, Get, Param, ParseUUIDPipe, Patch, Delete, HttpCode } from '@nestjs/common';
 import { PropriedadeService } from './propriedade.service';
 import { CreatePropriedadeDto, UpdatePropriedadeDto } from './dto';
-import { ApiTags, ApiBearerAuth, ApiOperation, ApiResponse } from '@nestjs/swagger';
+import { ApiTags, ApiBearerAuth, ApiHeader, ApiOperation, ApiProperty, ApiResponse } from '@nestjs/swagger';
+import { IsUUID } from 'class-validator';
 import { SupabaseAuthGuard } from '../../auth/guards/auth.guard';
 import { RolesGuard } from '../../auth/guards/roles.guard';
 import { Roles } from '../../auth/decorators/roles.decorator';
 import { User } from '../../auth/decorators/user.decorator';
 import { Cargo } from '../../usuario/enums/cargo.enum';
+
+class TransferirTitularidadeDto {
+  @ApiProperty({ format: 'uuid' })
+  @IsUUID()
+  idNovoTitular: string;
+}
 
 @ApiBearerAuth('JWT-auth')
 @UseGuards(SupabaseAuthGuard)
@@ -92,6 +99,14 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
   @ApiResponse({ status: 404, description: 'Propriedade não encontrada ou não pertence a este usuário.' })
   update(@Param('id', ParseUUIDPipe) id: string, @Body() updatePropriedadeDto: UpdatePropriedadeDto, @User() user: any) {
     return this.propriedadeService.update(id, updatePropriedadeDto, user);
+  }
+
+  @Patch(':id/titularidade')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  @ApiOperation({ summary: 'Transfere a titularidade da propriedade a um membro da mesma organização' })
+  async transferirTitularidade(@Param('id', ParseUUIDPipe) id: string, @Body() dto: TransferirTitularidadeDto) {
+    await this.propriedadeService.transferirTitularidade(id, dto.idNovoTitular);
   }
 
   @Delete(':id')

@@ -235,6 +235,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoCargosOrganizacao);
     const migracaoSaidaOrganizacao = readFileSync('drizzle/0025_saida-voluntaria-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoSaidaOrganizacao);
+    const migracaoTransferenciaTitularidade = readFileSync('drizzle/0026_transferencia-titularidade.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoTransferenciaTitularidade);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1834,6 +1836,155 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       ).toEqual(administracao[0] === 204 ? [
         expect.objectContaining({ idAtor: primeiro, idUsuario: primeiro, cargoAnterior: 'ADMIN' }),
       ] : []));
+    } finally {
+      await app.close();
+    }
+  }, 20000);
+
+  it('transfere e audita a titularidade na mesma organização, inclusive em disputa com uma saída', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const [org, outraOrg, titular, admin, novo, alternativo, externo, saindo, fazenda, corrida, arquivada, fazendaSaida, fora] =
+        Array.from({ length: 13 }, () => randomUUID());
+      const contas = [titular, admin, novo, alternativo, externo, saindo];
+      await pool.query(`
+        INSERT INTO usuario (id_usuario, auth_id, cargo)
+        SELECT id, 'titularidade-' || id, 'FUNCIONARIO' FROM unnest($1::uuid[]) AS conta(id)
+      `, [contas]);
+      await pool.query("INSERT INTO organizacao (id_organizacao,nome) VALUES ($1,'Titularidade A'),($2,'Titularidade B')", [org, outraOrg]);
+      await pool.query(`
+        INSERT INTO usuarioorganizacao (id_organizacao,id_usuario,cargo)
+        VALUES ($1,$3,'ADMIN'),($1,$4,'ADMIN'),($1,$5,'MEMBRO'),($1,$6,'MEMBRO'),($1,$8,'MEMBRO'),
+          ($2,$3,'MEMBRO'),($2,$4,'ADMIN'),($2,$7,'MEMBRO'),($2,$8,'MEMBRO')
+      `, [org, outraOrg, ...contas]);
+      await pool.query(`
+        INSERT INTO propriedade (id_propriedade,id_organizacao,id_dono,deleted_at)
+        VALUES ($1,$6,$8,NULL),($2,$6,$8,NULL),($3,$6,$8,'2025-01-01T00:00:00Z'),($4,$6,$8,NULL),($5,$7,$9,NULL)
+      `, [fazenda, corrida, arquivada, fazendaSaida, fora, org, outraOrg, titular, admin]);
+      await pool.query(`
+        INSERT INTO usuariopropriedade (id_propriedade,id_organizacao,id_usuario,cargo) VALUES ($1,$2,$3,'VETERINARIO')
+      `, [fazenda, org, titular]);
+
+      const api = request(app.getHttpServer());
+      const tokens = new Map<string, string>(contas.map(id => [id, 'Bearer ' + sign({ sub: 'titularidade-' + id }, segredo)]));
+      const transferir = (ator: string, propriedade: string, idNovoTitular: string) =>
+        api.patch(`/propriedades/${propriedade}/titularidade`).set('Authorization', tokens.get(ator)!)
+          .set('X-Organizacao-Id', org).send({ idNovoTitular });
+      const consultar = (ator: string, propriedade: string) => api.get('/propriedades/' + propriedade)
+        .set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', org);
+      const editar = (ator: string, propriedade: string) => api.patch('/propriedades/' + propriedade)
+        .set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', org).send({ nome: 'Nome atualizado' });
+      const sair = (ator: string) => api.delete('/organizacoes/membros/me')
+        .set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', org);
+      const tipo = 'TITULARIDADE_PROPRIEDADE_TRANSFERIDA';
+      const historico = (organizacao = org) => api.get('/organizacoes/auditoria')
+        .set('Authorization', tokens.get(admin)!).set('X-Organizacao-Id', organizacao).query({ tipo });
+      const dadosPropriedade = (id: string) => pool.query(
+        'SELECT id_dono,id_organizacao,deleted_at FROM propriedade WHERE id_propriedade = $1', [id],
+      );
+      const disputar = async (operacoes: () => request.Test[]) => {
+        const bloqueio = await pool.connect();
+        let requisicoes: Promise<request.Response[]> | undefined;
+        let aguardaram = false;
+        try {
+          await bloqueio.query('BEGIN');
+          await bloqueio.query('SELECT FROM organizacao WHERE id_organizacao = $1 FOR NO KEY UPDATE', [org]);
+          requisicoes = Promise.all(operacoes());
+          for (let tentativa = 0; tentativa < 100; tentativa++) {
+            const { rows: [atividade] } = await pool.query(`
+              SELECT count(*)::int AS total FROM pg_stat_activity WHERE usename = $1 AND wait_event_type = 'Lock'
+                AND query LIKE ANY (ARRAY['%buffs_transferir_titularidade%', '%buffs_sair_organizacao%'])
+            `, [loginApi]);
+            if (atividade.total === 2) {
+              aguardaram = true;
+              break;
+            }
+            await esperar(20);
+          }
+        } finally {
+          try { await bloqueio.query('ROLLBACK'); } finally { bloqueio.release(); }
+        }
+        const respostas = await requisicoes!;
+        expect(aguardaram).toBe(true);
+        return respostas.map(resposta => resposta.status);
+      };
+
+      await consultar(novo, fazenda).expect(404);
+      await transferir(admin, fazenda, novo).expect(403);
+      await transferir(titular, fazenda, externo).expect(404);
+      await transferir(titular, fora, novo).expect(404);
+      await transferir(titular, fazenda, 'invalido').expect(400);
+      await transferir(titular, fazenda, titular).expect(204);
+      await historico().expect(200).expect([]);
+      const db = app.get(DatabaseService);
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: org }, () => db.db.execute(sql`
+        UPDATE propriedade SET id_dono = ${novo} WHERE id_propriedade = ${fazenda}
+      `))).rejects.toMatchObject({ cause: { code: '42501' } });
+      const reversao = new Error('Reverter transferência');
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: org }, () => db.db.transaction(async tx => {
+        await tx.execute(sql`SELECT buffs_transferir_titularidade(${fazenda}::uuid, ${novo}::uuid)`);
+        expect((await tx.execute(sql`
+          SELECT id_titular_anterior, id_usuario FROM auditoriaorganizacao WHERE tipo = ${tipo}
+        `)).rows).toEqual([{ id_titular_anterior: titular, id_usuario: novo }]);
+        throw reversao;
+      }))).rejects.toBe(reversao);
+      await consultar(novo, fazenda).expect(404);
+      await historico().expect(200).expect([]);
+
+      await transferir(titular, fazenda, novo).expect(204);
+      await consultar(novo, fazenda).expect(200).expect(({ body }) => expect(body.idDono).toBe(novo));
+      await editar(novo, fazenda).expect(200);
+      await transferir(novo, fazenda, titular).expect(403);
+      await consultar(titular, fazenda).expect(200);
+      await editar(titular, fazenda).expect(404);
+      await api.get('/organizacoes/membros').set('Authorization', tokens.get(admin)!).set('X-Organizacao-Id', org)
+        .query({ idPropriedade: fazenda }).expect(200).expect(({ body }) => expect(body.data).toEqual(expect.arrayContaining([
+          expect.objectContaining({ idUsuario: titular, propriedades: expect.arrayContaining([
+            expect.objectContaining({ idPropriedade: fazenda, cargo: 'VETERINARIO' }),
+          ]) }),
+          expect.objectContaining({ idUsuario: novo, cargo: 'MEMBRO', propriedades: [
+            expect.objectContaining({ idPropriedade: fazenda, cargo: 'PROPRIETARIO' }),
+          ] }),
+        ])));
+      await historico().query({ idPropriedade: fazenda, idUsuario: novo, cursor: 'inicio' }).expect(200)
+        .expect(({ body }) => expect(body.data).toEqual([expect.objectContaining({
+          tipo, idOrganizacao: org, idAtor: titular, idUsuario: novo, idTitularAnterior: titular, idPropriedade: fazenda,
+        })]));
+      await historico(outraOrg).expect(200).expect([]);
+      expect((await dadosPropriedade(fora)).rows).toEqual([{ id_dono: admin, id_organizacao: outraOrg, deleted_at: null }]);
+
+      const transferencias = await disputar(() => [transferir(titular, corrida, novo), transferir(titular, corrida, alternativo)]);
+      expect([...transferencias].sort()).toEqual([204, 403]);
+      const vencedor = transferencias[0] === 204 ? novo : alternativo;
+      await consultar(vencedor, corrida).expect(200);
+      await consultar(titular, corrida).expect(404);
+      await historico().query({ idPropriedade: corrida }).expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idUsuario: vencedor })]));
+
+      const disputaSaida = await disputar(() => [transferir(titular, fazendaSaida, saindo), sair(saindo)]);
+      const transferida = disputaSaida[0] === 204;
+      expect(disputaSaida).toEqual(transferida ? [204, 409] : [404, 204]);
+      expect((await dadosPropriedade(fazendaSaida)).rows).toEqual([{
+        id_dono: transferida ? saindo : titular, id_organizacao: org, deleted_at: null,
+      }]);
+      await historico().query({ idPropriedade: fazendaSaida }).expect(200).expect(({ body }) =>
+        expect(body).toEqual(transferida ? [expect.objectContaining({ idUsuario: saindo })] : []));
+      if (!transferida) await transferir(titular, fazendaSaida, novo).expect(204);
+
+      const { rows: [antes] } = await dadosPropriedade(arquivada);
+      await transferir(titular, arquivada, novo).expect(204);
+      expect((await dadosPropriedade(arquivada)).rows).toEqual([{ ...antes, id_dono: novo }]);
+      await consultar(novo, arquivada).expect(404);
+      await sair(titular).expect(204);
+      await api.get('/organizacoes').set('Authorization', tokens.get(titular)!).expect(200)
+        .expect(({ body }) => expect(body.map(item => item.idOrganizacao)).toEqual([outraOrg]));
     } finally {
       await app.close();
     }
