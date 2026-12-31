@@ -38,7 +38,8 @@ DECLARE
     'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
     'buffs_paginar_convites_emitidos', 'buffs_paginar_membros_propriedades',
-    'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_resolver_identidade'
+    'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_resolver_identidade',
+    'buffs_sair_organizacao'
   ];
   rotinas_atuais text[];
 BEGIN
@@ -170,8 +171,10 @@ BEGIN
     IF has_function_privilege(papel, 'public.buffs_vinculos_ativos_membros(uuid, uuid, varchar)', 'EXECUTE') THEN
       RAISE EXCEPTION 'Papel % pode executar a função interna dos vínculos.', papel;
     END IF;
-    IF has_function_privilege(papel, 'public.buffs_travar_administracao_organizacao()', 'EXECUTE') THEN
-      RAISE EXCEPTION 'Papel % pode executar a função interna de bloqueio da organização.', papel;
+    IF has_function_privilege(papel, 'public.buffs_travar_administracao_organizacao()', 'EXECUTE')
+      OR has_function_privilege(papel, 'public.buffs_travar_organizacao_ativa()', 'EXECUTE')
+      OR has_function_privilege(papel, 'public.buffs_exigir_outro_admin(uuid, uuid)', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Papel % pode executar funções internas de administração da organização.', papel;
     END IF;
   END LOOP;
 

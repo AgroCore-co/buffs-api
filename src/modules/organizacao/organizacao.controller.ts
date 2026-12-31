@@ -120,6 +120,14 @@ export class OrganizacaoController {
     await this.organizacoes.alterarCargoMembro(membro, dto.cargo);
   }
 
+  @Delete('membros/me')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  async sairDaOrganizacao() {
+    this.organizacaoAtual();
+    await this.organizacoes.sairDaOrganizacao();
+  }
+
   @Delete('membros/:idUsuario')
   @HttpCode(204)
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })

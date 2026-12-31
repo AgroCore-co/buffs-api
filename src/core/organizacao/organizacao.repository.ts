@@ -283,13 +283,22 @@ export class OrganizacaoRepository {
     }
   }
 
+  async sairDaOrganizacao(): Promise<void> {
+    try {
+      await this.database.db.execute(sql`SELECT buffs_sair_organizacao()`);
+    } catch (erro) {
+      this.tratarErroAdministracaoMembro(erro);
+    }
+  }
+
   private tratarErroAdministracaoMembro(erro: unknown): never {
     const falha = erro as { cause?: { code?: string }; code?: string } | null;
     switch (falha?.cause?.code ?? falha?.code) {
-      case '42501': throw new ForbiddenException('Sem permissão para administrar este vínculo.');
+      case '42501': throw new ForbiddenException('Sem permissão para alterar este vínculo.');
       case 'P0002': throw new NotFoundException('Vínculo de organização não encontrado.');
       case '22023': throw new BadRequestException('Cargo de organização inválido.');
       case 'P0409': throw new ConflictException('A organização deve manter ao menos um administrador.');
+      case 'P0412': throw new ConflictException('A conta ainda é titular de propriedade nesta organização.');
       case '40001': throw new ConflictException('O vínculo mudou durante a operação. Consulte os cargos e tente novamente.');
       default: throw erro;
     }

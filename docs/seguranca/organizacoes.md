@@ -18,6 +18,14 @@ O administrador pode rebaixar o próprio cargo quando houver outro administrador
 
 Cada mudança efetiva grava `CARGO_ORGANIZACAO_ALTERADO` na mesma transação, com ator, membro e cargos anterior e novo. Os vínculos por propriedade e os cargos em outras organizações são preservados. As permissões administrativas são atualizadas na próxima requisição com o mesmo token.
 
+### Saída voluntária
+
+A migração `0025` adiciona `DELETE /organizacoes/membros/me`. A rota usa a conta autenticada e a organização ativa, selecionada por `X-Organizacao-Id` para contas com vários vínculos. A saída bem-sucedida retorna HTTP 204 e encerra o vínculo organizacional e os vínculos locais por propriedade na mesma transação. A conta e os acessos das outras organizações continuam disponíveis com o mesmo token.
+
+A saída do último administrador ou de um titular retorna HTTP 409. A titularidade inclui propriedades removidas que ainda referenciam o vínculo. O PostgreSQL serializa a saída com a troca de cargo e a revogação administrativa na mesma organização.
+
+A auditoria registra `VINCULO_ORGANIZACAO_REVOGADO` e as revogações por propriedade com a própria conta como autora. Se uma transação for revertida, o vínculo e seu histórico voltam ao estado anterior.
+
 ### Filtros e paginação de membros
 
 A partir da migração `0023`, `GET /organizacoes/membros` aceita `idPropriedade`, `cargoOrganizacao` (`ADMIN` ou `MEMBRO`) e `cargoPropriedade` (`PROPRIETARIO`, `GERENTE`, `FUNCIONARIO` ou `VETERINARIO`). Ao combinar propriedade e cargo local, ambos devem corresponder ao mesmo vínculo ativo. O filtro seleciona os membros e cada item retorna todas as propriedades ativas do membro na organização.
