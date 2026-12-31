@@ -21,10 +21,11 @@ export type ConsultaConvitesEmitidos = {
 };
 
 export const CARGOS_ORGANIZACAO = ['ADMIN', 'MEMBRO'] as const;
+export type CargoOrganizacao = (typeof CARGOS_ORGANIZACAO)[number];
 
 export type ConsultaMembros = {
   idPropriedade?: string;
-  cargoOrganizacao?: (typeof CARGOS_ORGANIZACAO)[number];
+  cargoOrganizacao?: CargoOrganizacao;
   cargoPropriedade?: Cargo;
   cursor?: string;
   limit?: number;
@@ -266,17 +267,31 @@ export class OrganizacaoRepository {
     return { data: eventosDaPagina, proximoCursor: linhas.length > limit ? eventosDaPagina[limit - 1].idEvento : null };
   }
 
-  async removerMembro(idOrganizacao: string, solicitante: string, membro: string) {
-    if (solicitante === membro) throw new ForbiddenException('O administrador não pode remover o próprio vínculo.');
-    await this.database.db.transaction(async tx => {
-      const chave = (id: string) => and(eq(usuarioorganizacao.idOrganizacao, idOrganizacao), eq(usuarioorganizacao.idUsuario, id));
-      const [ator] = await tx.select({ cargo: usuarioorganizacao.cargo }).from(usuarioorganizacao)
-        .where(chave(solicitante)).for('update');
-      if (ator?.cargo !== 'ADMIN') throw new ForbiddenException('Apenas administradores podem remover membros da organização.');
-      const [alvo] = await tx.select({ cargo: usuarioorganizacao.cargo }).from(usuarioorganizacao).where(chave(membro)).for('update');
-      if (!alvo) throw new NotFoundException('Vínculo de organização não encontrado.');
-      if (alvo.cargo !== 'MEMBRO') throw new ForbiddenException('Não é permitido remover um administrador.');
-      await tx.delete(usuarioorganizacao).where(chave(membro));
-    });
+  async alterarCargoMembro(membro: string, cargo: CargoOrganizacao): Promise<void> {
+    try {
+      await this.database.db.execute(sql`SELECT buffs_alterar_cargo_organizacao(${membro}::uuid, ${cargo}::varchar)`);
+    } catch (erro) {
+      this.tratarErroAdministracaoMembro(erro);
+    }
+  }
+
+  async removerMembro(membro: string): Promise<void> {
+    try {
+      await this.database.db.execute(sql`SELECT buffs_remover_membro_organizacao(${membro}::uuid)`);
+    } catch (erro) {
+      this.tratarErroAdministracaoMembro(erro);
+    }
+  }
+
+  private tratarErroAdministracaoMembro(erro: unknown): never {
+    const falha = erro as { cause?: { code?: string }; code?: string } | null;
+    switch (falha?.cause?.code ?? falha?.code) {
+      case '42501': throw new ForbiddenException('Sem permissão para administrar este vínculo.');
+      case 'P0002': throw new NotFoundException('Vínculo de organização não encontrado.');
+      case '22023': throw new BadRequestException('Cargo de organização inválido.');
+      case 'P0409': throw new ConflictException('A organização deve manter ao menos um administrador.');
+      case '40001': throw new ConflictException('O vínculo mudou durante a operação. Consulte os cargos e tente novamente.');
+      default: throw erro;
+    }
   }
 }

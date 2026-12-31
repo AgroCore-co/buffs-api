@@ -29,7 +29,8 @@ DECLARE
   politicas_atuais text[];
   rotina record;
   rotinas_esperadas text[] := ARRAY[
-    'buffs_aceitar_convite', 'buffs_administra_perfil', 'buffs_auditar_convite', 'buffs_auditar_vinculos_organizacao',
+    'buffs_aceitar_convite', 'buffs_administra_perfil', 'buffs_alterar_cargo_organizacao',
+    'buffs_auditar_convite', 'buffs_auditar_vinculos_organizacao',
     'buffs_autoria_operacao', 'buffs_cancelar_convite', 'buffs_cargo_organizacao',
     'buffs_criar_organizacao', 'buffs_criar_perfil_proprietario', 'buffs_edita_endereco',
     'buffs_emitir_convite', 'buffs_endereco_atual_do_perfil', 'buffs_endereco_para_propriedade',
@@ -37,7 +38,7 @@ DECLARE
     'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
     'buffs_paginar_convites_emitidos', 'buffs_paginar_membros_propriedades',
-    'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
+    'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_resolver_identidade'
   ];
   rotinas_atuais text[];
 BEGIN
@@ -168,6 +169,9 @@ BEGIN
     END IF;
     IF has_function_privilege(papel, 'public.buffs_vinculos_ativos_membros(uuid, uuid, varchar)', 'EXECUTE') THEN
       RAISE EXCEPTION 'Papel % pode executar a função interna dos vínculos.', papel;
+    END IF;
+    IF has_function_privilege(papel, 'public.buffs_travar_administracao_organizacao()', 'EXECUTE') THEN
+      RAISE EXCEPTION 'Papel % pode executar a função interna de bloqueio da organização.', papel;
     END IF;
   END LOOP;
 

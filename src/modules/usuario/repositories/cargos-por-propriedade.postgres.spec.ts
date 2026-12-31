@@ -231,6 +231,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoPaginacaoConvites);
     const migracaoPaginacaoMembros = readFileSync('drizzle/0023_paginacao-membros-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoPaginacaoMembros);
+    const migracaoCargosOrganizacao = readFileSync('drizzle/0024_gestao-cargos-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoCargosOrganizacao);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1550,6 +1552,153 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
           expect(body.proximoCursor).toBeNull();
         });
     } finally {
+      await app.close();
+    }
+  }, 20000);
+
+  it('altera cargos de organização com auditoria e protege o último admin em rebaixamentos concorrentes', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    const bancoApi = new Pool({ connectionString: urlApi.href });
+    try {
+      await app.init();
+      const [org, outraOrg, titular, membro, candidato, externo, fazenda] = Array.from({ length: 7 }, () => randomUUID());
+      await pool.query(`
+        INSERT INTO usuario (id_usuario, auth_id, cargo)
+        VALUES ($1,'gestao-titular','PROPRIETARIO'),($2,'gestao-membro','VETERINARIO'),
+          ($3,'gestao-candidato','FUNCIONARIO'),($4,'gestao-externo','FUNCIONARIO')
+      `, [titular, membro, candidato, externo]);
+      await pool.query("INSERT INTO organizacao (id_organizacao,nome) VALUES ($1,'Gestão A'),($2,'Gestão B')", [org, outraOrg]);
+      await pool.query(`
+        INSERT INTO usuarioorganizacao (id_organizacao,id_usuario,cargo)
+        VALUES ($1,$3,'ADMIN'),($1,$4,'MEMBRO'),($1,$5,'MEMBRO'),($2,$4,'ADMIN'),($2,$6,'MEMBRO')
+      `, [org, outraOrg, titular, membro, candidato, externo]);
+      await pool.query('INSERT INTO propriedade (id_propriedade,id_organizacao,id_dono) VALUES ($1,$2,$3)', [fazenda, org, titular]);
+      await pool.query(`
+        INSERT INTO usuariopropriedade (id_propriedade,id_organizacao,id_usuario,cargo) VALUES ($1,$2,$3,'VETERINARIO')
+      `, [fazenda, org, membro]);
+
+      const api = request(app.getHttpServer());
+      const tokens = new Map<string, string>([
+        [titular, 'Bearer ' + sign({ sub: 'gestao-titular' }, segredo)],
+        [membro, 'Bearer ' + sign({ sub: 'gestao-membro' }, segredo)],
+      ]);
+      const alterar = (ator: string, alvo: string, cargo: string, organizacao = org) =>
+        api.patch(`/organizacoes/membros/${alvo}/cargo`).set('Authorization', tokens.get(ator)!)
+          .set('X-Organizacao-Id', organizacao).send({ cargo });
+      const historico = (ator: string, organizacao = org) =>
+        api.get('/organizacoes/auditoria').set('Authorization', tokens.get(ator)!)
+          .set('X-Organizacao-Id', organizacao).query({ tipo: 'CARGO_ORGANIZACAO_ALTERADO' });
+      const aguardarBloqueios = async (quantidade: number) => {
+        for (let tentativa = 0; tentativa < 100; tentativa++) {
+          const { rows: [atividade] } = await pool.query(`
+            SELECT count(*)::int AS total FROM pg_stat_activity
+            WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE '%buffs_alterar_cargo_organizacao%'
+          `, [loginApi]);
+          if (atividade.total === quantidade) return true;
+          await esperar(20);
+        }
+        return false;
+      };
+      const cargoNaOrganizacao = (id: string) => pool.query(
+        'SELECT cargo FROM usuarioorganizacao WHERE id_organizacao = $1 AND id_usuario = $2', [org, id],
+      );
+
+      await alterar(membro, membro, 'ADMIN').expect(403);
+      await alterar(titular, externo, 'ADMIN').expect(404);
+      await alterar(titular, membro, 'ADMIN', outraOrg).expect(403);
+      await alterar(titular, membro, 'GERENTE').expect(400);
+      await alterar(titular, titular, 'MEMBRO').expect(409);
+      await historico(membro).expect(403);
+      await historico(membro, outraOrg).expect(200).expect([]);
+      const db = app.get(DatabaseService);
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: org }, () => db.db.execute(sql`
+        UPDATE usuarioorganizacao SET cargo = 'ADMIN' WHERE id_organizacao = ${org} AND id_usuario = ${membro}
+      `))).rejects.toMatchObject({ cause: { code: '42501' } });
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: null }, () => db.db.execute(sql`
+        SELECT buffs_alterar_cargo_organizacao(${membro}::uuid, 'ADMIN')
+      `))).rejects.toMatchObject({ cause: { code: '42501' } });
+      await alterar(titular, membro, 'ADMIN').expect(204);
+      await alterar(titular, membro, 'ADMIN').expect(204);
+      await historico(membro).expect(200).expect(({ body }) => expect(body).toEqual([
+        expect.objectContaining({ idOrganizacao: org, idAtor: titular, idUsuario: membro, cargoAnterior: 'MEMBRO', cargoNovo: 'ADMIN' }),
+      ]));
+
+      const bloqueio = await pool.connect();
+      let disputas: Promise<request.Response[]> | undefined;
+      let ambasAguardaram = false;
+      try {
+        await bloqueio.query('BEGIN');
+        await bloqueio.query('SELECT FROM organizacao WHERE id_organizacao = $1 FOR NO KEY UPDATE', [org]);
+        disputas = Promise.all([alterar(titular, titular, 'MEMBRO'), alterar(membro, membro, 'MEMBRO')]);
+        ambasAguardaram = await aguardarBloqueios(2);
+      } finally {
+        try { await bloqueio.query('ROLLBACK'); } finally { bloqueio.release(); }
+      }
+      const respostas = await disputas!;
+      expect(ambasAguardaram).toBe(true);
+      expect(respostas.map(resposta => resposta.status).sort()).toEqual([204, 409]);
+      const [rebaixado, administrador] = respostas[0].status === 204 ? [titular, membro] : [membro, titular];
+      expect((await cargoNaOrganizacao(administrador)).rows).toEqual([{ cargo: 'ADMIN' }]);
+      expect((await cargoNaOrganizacao(rebaixado)).rows).toEqual([{ cargo: 'MEMBRO' }]);
+      await historico(rebaixado).expect(403);
+      await historico(administrador).expect(200).expect(({ body }) => expect(body.filter(evento => evento.cargoNovo === 'MEMBRO')).toEqual([
+        expect.objectContaining({ idAtor: rebaixado, idUsuario: rebaixado, cargoAnterior: 'ADMIN', cargoNovo: 'MEMBRO' }),
+      ]));
+
+      await alterar(administrador, rebaixado, 'ADMIN').expect(204);
+      const antiga = await bancoApi.connect();
+      try {
+        await antiga.query('BEGIN ISOLATION LEVEL REPEATABLE READ');
+        await antiga.query("SELECT set_config('buffs.usuario_id',$1,true), set_config('buffs.organizacao_id',$2,true)", [administrador, org]);
+        await alterar(rebaixado, rebaixado, 'MEMBRO').expect(204);
+        await expect(antiga.query('SELECT buffs_alterar_cargo_organizacao($1,$2)', [administrador, 'MEMBRO']))
+          .rejects.toMatchObject({ code: '40001' });
+      } finally {
+        try { await antiga.query('ROLLBACK'); } finally { antiga.release(); }
+      }
+      expect((await cargoNaOrganizacao(administrador)).rows).toEqual([{ cargo: 'ADMIN' }]);
+
+      // A próxima operação do admin rebaixado começa antes do commit e precisa revalidar o cargo após o lock.
+      await alterar(administrador, rebaixado, 'ADMIN').expect(204);
+      const escritor = await bancoApi.connect();
+      let tentativa: Promise<request.Response> | undefined;
+      let aguardou = false;
+      try {
+        await escritor.query('BEGIN');
+        await escritor.query("SELECT set_config('buffs.usuario_id',$1,true), set_config('buffs.organizacao_id',$2,true)", [administrador, org]);
+        await escritor.query('SELECT buffs_alterar_cargo_organizacao($1,$2)', [rebaixado, 'MEMBRO']);
+        tentativa = Promise.resolve(alterar(rebaixado, candidato, 'ADMIN'));
+        aguardou = await aguardarBloqueios(1);
+        await escritor.query('COMMIT');
+      } finally {
+        try { await escritor.query('ROLLBACK'); } finally { escritor.release(); }
+      }
+      expect((await tentativa!).status).toBe(403);
+      expect(aguardou).toBe(true);
+
+      const reversao = new Error('Reverter promoção');
+      await expect(db.executarComoUsuario({ idUsuario: administrador, idOrganizacao: org }, () => db.db.transaction(async tx => {
+        await tx.execute(sql`SELECT buffs_alterar_cargo_organizacao(${candidato}::uuid, 'ADMIN')`);
+        expect((await tx.execute(sql`
+          SELECT id_ator, cargo_anterior, cargo_novo FROM auditoriaorganizacao
+          WHERE id_usuario = ${candidato} AND tipo = 'CARGO_ORGANIZACAO_ALTERADO'
+        `)).rows).toEqual([{ id_ator: administrador, cargo_anterior: 'MEMBRO', cargo_novo: 'ADMIN' }]);
+        throw reversao;
+      }))).rejects.toBe(reversao);
+      expect((await cargoNaOrganizacao(candidato)).rows).toEqual([{ cargo: 'MEMBRO' }]);
+      await historico(administrador).expect(200).expect(({ body }) =>
+        expect(body.some(evento => evento.idUsuario === candidato)).toBe(false));
+      await historico(membro, outraOrg).expect(200).expect([]);
+      expect((await pool.query('SELECT cargo FROM usuariopropriedade WHERE id_usuario = $1 AND id_propriedade = $2',
+        [membro, fazenda])).rows).toEqual([{ cargo: 'VETERINARIO' }]);
+    } finally {
+      await bancoApi.end();
       await app.close();
     }
   }, 20000);

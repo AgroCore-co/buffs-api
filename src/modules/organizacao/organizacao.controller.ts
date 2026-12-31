@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Param, ParseUUIDPipe, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsString, IsUUID, Matches, MaxLength, ValidateNested } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
@@ -6,7 +6,7 @@ import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
 import { User } from '../auth/decorators/user.decorator';
 import { Cargo, CARGOS_FUNCIONARIO, type CargoFuncionario } from '../usuario/enums/cargo.enum';
 import { contextoOrganizacao, ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
-import { OrganizacaoRepository } from '../../core/organizacao/organizacao.repository';
+import { CARGOS_ORGANIZACAO, OrganizacaoRepository, type CargoOrganizacao } from '../../core/organizacao/organizacao.repository';
 import { ConsultarAuditoriaDto } from './consultar-auditoria.dto';
 import { ConsultarConvitesEmitidosDto } from './consultar-convites-emitidos.dto';
 import { ConsultarMembrosDto } from './consultar-membros.dto';
@@ -37,6 +37,11 @@ class EmitirConviteDto {
   @ValidateNested({ each: true })
   @Type(() => PropriedadeConvidadaDto)
   propriedades: PropriedadeConvidadaDto[];
+}
+
+class AlterarCargoMembroDto {
+  @IsIn(CARGOS_ORGANIZACAO)
+  cargo: CargoOrganizacao;
 }
 
 @ApiTags('Organizações')
@@ -107,11 +112,20 @@ export class OrganizacaoController {
     return this.organizacoes.listarAuditoria(this.organizacaoAtual(), consulta);
   }
 
+  @Patch('membros/:idUsuario/cargo')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  async alterarCargoMembro(@Param('idUsuario', ParseUUIDPipe) membro: string, @Body() dto: AlterarCargoMembroDto) {
+    this.organizacaoAtual();
+    await this.organizacoes.alterarCargoMembro(membro, dto.cargo);
+  }
+
   @Delete('membros/:idUsuario')
   @HttpCode(204)
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })
-  async removerMembro(@User('id_usuario') solicitante: string, @Param('idUsuario', ParseUUIDPipe) membro: string) {
-    await this.organizacoes.removerMembro(this.organizacaoAtual(), solicitante, membro);
+  async removerMembro(@Param('idUsuario', ParseUUIDPipe) membro: string) {
+    this.organizacaoAtual();
+    await this.organizacoes.removerMembro(membro);
   }
 
   private organizacaoAtual() {

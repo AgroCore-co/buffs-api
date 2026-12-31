@@ -10,6 +10,14 @@
 
 A migração `0019_vinculos-ativos-membros.sql` limita a consulta administrativa à organização ativa. A atribuição, a alteração e a remoção de cargos locais continuam nas rotas existentes. São elas `POST /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`, `PATCH /usuarios/:id/cargo` e `DELETE /usuarios/funcionarios/:idUsuario/propriedade/:idPropriedade`. O `PATCH` recebe `idPropriedade` e `cargo` no corpo. As permissões locais são consultadas a cada requisição, de modo que a mudança vale com o mesmo token.
 
+### Administração de cargos da organização
+
+A migração `0024` habilita `PATCH /organizacoes/membros/:idUsuario/cargo`. Envie `{"cargo":"ADMIN"}` para promover um membro ou `{"cargo":"MEMBRO"}` para rebaixar um administrador. A rota usa a organização ativa e exige o cargo `ADMIN`. Uma alteração bem-sucedida retorna HTTP 204. A repetição do cargo atual também retorna HTTP 204. Um vínculo ausente na organização retorna HTTP 404.
+
+O administrador pode rebaixar o próprio cargo quando houver outro administrador na organização. A tentativa de rebaixar o último retorna HTTP 409. O PostgreSQL serializa promoção, rebaixamento e revogação administrativa na mesma organização e revalida a autoridade do solicitante depois de obter o bloqueio. A exclusão do vínculo pela rota de revogação continua reservada a alvos com cargo `MEMBRO`.
+
+Cada mudança efetiva grava `CARGO_ORGANIZACAO_ALTERADO` na mesma transação, com ator, membro e cargos anterior e novo. Os vínculos por propriedade e os cargos em outras organizações são preservados. As permissões administrativas são atualizadas na próxima requisição com o mesmo token.
+
 ### Filtros e paginação de membros
 
 A partir da migração `0023`, `GET /organizacoes/membros` aceita `idPropriedade`, `cargoOrganizacao` (`ADMIN` ou `MEMBRO`) e `cargoPropriedade` (`PROPRIETARIO`, `GERENTE`, `FUNCIONARIO` ou `VETERINARIO`). Ao combinar propriedade e cargo local, ambos devem corresponder ao mesmo vínculo ativo. O filtro seleciona os membros e cada item retorna todas as propriedades ativas do membro na organização.
