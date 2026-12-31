@@ -8,6 +8,18 @@ import { calculatePaginationParams } from '../utils/pagination.utils';
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type PropriedadeConvidada = { idPropriedade: string; cargo: CargoFuncionario };
 type ConviteEmitido = { idConvite: string; idOrganizacao: string; expiraEm: string };
+export const ESTADOS_CONVITE = ['PENDENTE', 'ACEITO', 'EXPIRADO', 'CANCELADO'] as const;
+type EstadoConvite = (typeof ESTADOS_CONVITE)[number];
+
+export type ConsultaConvitesEmitidos = {
+  estado?: EstadoConvite;
+  idUsuario?: string;
+  de?: string;
+  ate?: string;
+  cursor?: string;
+  limit?: number;
+};
+
 type ConviteAdministrado = ConviteEmitido & {
   idUsuario: string;
   criadoPor: string;
@@ -15,9 +27,16 @@ type ConviteAdministrado = ConviteEmitido & {
   aceitoEm: string | null;
   canceladoEm: string | null;
   canceladoPor: string | null;
-  estado: 'PENDENTE' | 'ACEITO' | 'EXPIRADO' | 'CANCELADO';
+  estado: EstadoConvite;
   propriedades: Array<PropriedadeConvidada & { nome: string }>;
 };
+
+function limitesPeriodo(de?: string, ate?: string) {
+  return {
+    inicio: de?.length === 10 ? `${de}T00:00:00Z` : de,
+    fim: ate?.length === 10 ? `${ate}T23:59:59.999999Z` : ate,
+  };
+}
 type ConsultaAuditoria = {
   page?: number;
   limit?: number;
@@ -92,16 +111,30 @@ export class OrganizacaoRepository {
     }
   }
 
-  async listarConvitesEmitidos() {
+  async listarConvitesEmitidos(consulta: ConsultaConvitesEmitidos = {}) {
+    const { estado, idUsuario, de, ate, cursor, limit } = consulta;
+    const paginar = [estado, idUsuario, de, ate, cursor, limit].some(valor => valor !== undefined);
+    const tamanho = limit ?? 50;
+    const { inicio, fim } = limitesPeriodo(de, ate);
+    const anterior = cursor === 'inicio' ? null : cursor ?? null;
+    const origem = paginar ? sql`buffs_paginar_convites_emitidos(${estado ?? null}::text, ${idUsuario ?? null}::uuid,
+      ${inicio ?? null}::timestamptz, ${fim ?? null}::timestamptz, ${anterior}::uuid, ${tamanho + 1}::integer)`
+      : sql`buffs_listar_convites_emitidos()`;
     try {
       const { rows } = await this.database.db.execute<ConviteAdministrado>(sql`
         SELECT id_convite AS "idConvite", id_organizacao AS "idOrganizacao", id_usuario AS "idUsuario",
           criado_por AS "criadoPor", criado_em AS "criadoEm", expira_em AS "expiraEm", aceito_em AS "aceitoEm",
           cancelado_em AS "canceladoEm", cancelado_por AS "canceladoPor", estado, propriedades
-        FROM buffs_listar_convites_emitidos()
+        FROM ${origem} ${paginar ? sql`ORDER BY criado_em DESC, id_convite` : sql.empty()}
       `);
-      return rows;
+      if (!paginar) return rows;
+      const data = rows.slice(0, tamanho);
+      return { data, proximoCursor: rows.length > tamanho ? data[tamanho - 1].idConvite : null };
     } catch (erro) {
+      const falha = erro as { cause?: { code?: string }; code?: string } | null;
+      const codigo = falha?.cause?.code ?? falha?.code;
+      if (codigo === 'P0400') throw new BadRequestException('Cursor inválido para esta consulta.');
+      if (codigo === '22023') throw new BadRequestException('Filtros ou limite inválidos para esta consulta.');
       this.tratarErroConvite(erro);
     }
   }
@@ -150,8 +183,7 @@ export class OrganizacaoRepository {
     if (page !== undefined && cursor !== undefined) {
       throw new BadRequestException('Informe page ou cursor.');
     }
-    const inicio = de?.length === 10 ? `${de}T00:00:00Z` : de;
-    const fim = ate?.length === 10 ? `${ate}T23:59:59.999999Z` : ate;
+    const { inicio, fim } = limitesPeriodo(de, ate);
     const periodoValido = inicio && fim ? sql`${inicio}::timestamptz <= ${fim}::timestamptz` : sql`true`;
     const { rows: [vinculo] } = await this.database.db.execute<{ cargo: string | null; periodoValido: boolean }>(sql`
       SELECT buffs_cargo_organizacao(${idOrganizacao}::uuid) AS cargo, ${periodoValido} AS "periodoValido"

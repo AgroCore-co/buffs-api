@@ -36,7 +36,7 @@ DECLARE
     'buffs_existe_perfil', 'buffs_gere_membros', 'buffs_gere_vinculo_propriedade',
     'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
-    'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
+    'buffs_paginar_convites_emitidos', 'buffs_propriedades_para_jobs', 'buffs_resolver_identidade'
   ];
   rotinas_atuais text[];
 BEGIN
@@ -175,7 +175,9 @@ BEGIN
   FOR rotina IN SELECT oid, proname, proowner, proconfig, proacl FROM pg_proc
     WHERE pronamespace = 'public'::regnamespace AND prosecdef
   LOOP
-    IF rotina.proconfig IS DISTINCT FROM ARRAY['search_path=pg_catalog']
+    IF rotina.proconfig IS DISTINCT FROM (CASE rotina.proname
+      WHEN 'buffs_paginar_convites_emitidos' THEN ARRAY['search_path=pg_catalog','plan_cache_mode=force_custom_plan']
+      ELSE ARRAY['search_path=pg_catalog'] END)
       OR pg_has_role(login_api, rotina.proowner, 'SET') OR pg_has_role(login_api, rotina.proowner, 'USAGE')
       OR EXISTS (SELECT FROM aclexplode(coalesce(rotina.proacl, acldefault('f', rotina.proowner))) acl WHERE acl.grantee = 0)
       OR has_function_privilege(login_api, rotina.oid, 'EXECUTE') IS DISTINCT FROM

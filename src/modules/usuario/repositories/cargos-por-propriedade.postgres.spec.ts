@@ -227,6 +227,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoAuditoria);
     const migracaoDesempenhoAuditoria = readFileSync('drizzle/0021_desempenho-auditoria-organizacao.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoDesempenhoAuditoria);
+    const migracaoPaginacaoConvites = readFileSync('drizzle/0022_paginacao-convites-emitidos.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoPaginacaoConvites);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1307,6 +1309,104 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       )).rows).toEqual([{ id_propriedade: fazendaA, cargo: Cargo.VETERINARIO }]);
       await api.get('/propriedades/' + fazendaB).set('Authorization', tokenB).set('X-Organizacao-Id', orgB).expect(200);
       await api.delete('/organizacoes/membros/' + donoB).set('Authorization', tokenA).set('X-Organizacao-Id', orgA).expect(204);
+    } finally {
+      await app.close();
+    }
+  }, 20000);
+
+  it('pagina convites emitidos por estado, conta e período com o mesmo formato de cada item legado', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const api = request(app.getHttpServer());
+      const listar = (sub = 'auth-dono-a', organizacao = orgA) =>
+        api.get('/organizacoes/convites/emitidos').set('Authorization', 'Bearer ' + sign({ sub }, segredo))
+          .set('X-Organizacao-Id', organizacao);
+      const id = (numero: number) => '34000000-0000-4000-8000-' + String(numero).padStart(12, '0');
+      const instante = '2025-04-02T23:59:59.999998Z';
+      const gravar = (numero: number, opcoes: {
+        estado?: string; data?: string; conta?: string; outraOrganizacao?: boolean; semPropriedade?: boolean;
+      } = {}) => pool.query(`
+        WITH emitido AS (
+          INSERT INTO conviteorganizacao
+            (id_convite,id_organizacao,id_usuario,criado_por,criado_em,expira_em,aceito_em,cancelado_em,cancelado_por)
+          VALUES ($1,$2,$3,$4,$5,now() + CASE WHEN $6 = 'EXPIRADO' THEN interval '-1 day' ELSE interval '1 day' END,
+            CASE WHEN $6 = 'ACEITO' THEN $5::timestamptz END,
+            CASE WHEN $6 = 'CANCELADO' THEN $5::timestamptz END,
+            CASE WHEN $6 = 'CANCELADO' THEN $4::uuid END)
+          RETURNING id_convite, id_organizacao
+        )
+        INSERT INTO convitepropriedade (id_convite,id_organizacao,id_propriedade,cargo)
+          SELECT id_convite,id_organizacao,$7,'FUNCIONARIO' FROM emitido WHERE NOT $8::boolean
+      `, [
+        id(numero), opcoes.outraOrganizacao ? orgB : orgA, opcoes.conta ?? donoB,
+        opcoes.outraOrganizacao ? donoB : donoA, opcoes.data ?? instante, opcoes.estado ?? 'CANCELADO',
+        opcoes.outraOrganizacao ? fazendaB : fazendaA, opcoes.semPropriedade ?? false,
+      ]);
+      await Promise.all([
+        gravar(1), gravar(2), gravar(3, { data: '2025-04-02T23:59:59.999997Z' }),
+        gravar(4, { data: '2025-04-03T00:00:00Z' }), gravar(5, { conta: gerente }),
+        gravar(6, { estado: 'PENDENTE' }), gravar(7, { estado: 'EXPIRADO', conta: funcionario }),
+        gravar(8, { estado: 'ACEITO' }), gravar(9, { outraOrganizacao: true }),
+        gravar(11, { semPropriedade: true, data: '2025-04-02T23:59:59.999999Z' }),
+      ]);
+
+      const { body: legado } = await listar().expect(200);
+      expect(Array.isArray(legado)).toBe(true);
+      await listar().query({ cursor: 'inicio', limit: 100 }).expect(200)
+        .expect(({ body }) => expect(body).toEqual({ data: legado, proximoCursor: null }));
+      const ids = (linhas: Array<{ idConvite: string }>) => linhas.map(linha => linha.idConvite);
+      for (const [estado, numero, conta] of [
+        ['ACEITO', 8, donoB], ['PENDENTE', 6, donoB], ['EXPIRADO', 7, funcionario],
+      ] as const) {
+        await listar().query({ estado, idUsuario: conta, de: '2025-04-02', ate: '2025-04-02' })
+          .expect(200).expect(({ body }) => expect(ids(body.data)).toEqual([id(numero)]));
+      }
+
+      const filtros = { estado: 'CANCELADO', idUsuario: donoB, de: '2025-04-02', ate: '2025-04-02', limit: 1 };
+      const { body: primeira } = await listar().query(filtros).expect(200);
+      expect(ids(primeira.data)).toEqual([id(1)]);
+      expect(primeira.proximoCursor).toBe(id(1));
+
+      await gravar(10, { data: '2025-04-02T23:59:59.999999Z' });
+      await listar().query(filtros).expect(200)
+        .expect(({ body }) => expect(ids(body.data)).toEqual([id(10)]));
+      const { body: segunda } = await listar().query({ ...filtros, cursor: primeira.proximoCursor }).expect(200);
+      expect(ids(segunda.data)).toEqual([id(2)]);
+      expect(segunda.proximoCursor).toBe(id(2));
+      await listar().query({ ...filtros, cursor: segunda.proximoCursor }).expect(200)
+        .expect(({ body }) => expect(body).toEqual({
+          data: [legado.find(convite => convite.idConvite === id(3))], proximoCursor: null,
+        }));
+
+      await listar('auth-dono-b', orgB).query(filtros).expect(200)
+        .expect(({ body }) => expect(ids(body.data)).toEqual([id(9)]));
+      await listar('auth-gerente').query(filtros).expect(403);
+      await listar('auth-dono-a', orgB).query(filtros).expect(403);
+      const db = app.get(DatabaseService);
+      const paginarSemGuard = () => db.db.execute(sql`SELECT * FROM buffs_paginar_convites_emitidos(
+        NULL::text, NULL::uuid, NULL::timestamptz, NULL::timestamptz, NULL::uuid, 2
+      )`);
+      for (const contexto of [
+        { idUsuario: gerente, idOrganizacao: orgA },
+        { idUsuario: donoA, idOrganizacao: null },
+      ]) {
+        await expect(db.executarComoUsuario(contexto, paginarSemGuard))
+          .rejects.toMatchObject({ cause: { code: '42501' } });
+      }
+      for (const numero of [4, 5, 8, 9, 11, 99]) {
+        await listar().query({ ...filtros, cursor: id(numero) }).expect(400);
+      }
+      await listar().query({ estado: 'INEXISTENTE' }).expect(400);
+      await listar().query({ cursor: 'invalido' }).expect(400);
+      await listar().query({ limit: 101 }).expect(400);
+      await listar().query({ de: '2025-04-03', ate: '2025-04-02' }).expect(400);
     } finally {
       await app.close();
     }

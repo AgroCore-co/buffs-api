@@ -814,6 +814,7 @@ export const conviteorganizacao = pgTable('conviteorganizacao', {
   uniqueIndex('ux_convite_organizacao_pendente').on(t.idUsuario, t.idOrganizacao)
     .where(sql`${t.aceitoEm} IS NULL AND ${t.canceladoEm} IS NULL`),
   index('idx_convite_organizacao_emissao').on(t.idOrganizacao, t.criadoEm.desc(), t.idConvite),
+  index('idx_convite_organizacao_conta_emissao').on(t.idOrganizacao, t.idUsuario, t.criadoEm.desc(), t.idConvite),
   check('ck_convite_cancelamento', sql`(${t.canceladoEm} IS NULL) = (${t.canceladoPor} IS NULL)`),
   check('ck_convite_encerramento', sql`${t.aceitoEm} IS NULL OR ${t.canceladoEm} IS NULL`),
 ]);

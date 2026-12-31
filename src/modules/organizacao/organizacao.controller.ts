@@ -8,6 +8,7 @@ import { Cargo, CARGOS_FUNCIONARIO, type CargoFuncionario } from '../usuario/enu
 import { contextoOrganizacao, ForaDoEscopoOrganizacao } from '../../core/organizacao/contexto-organizacao';
 import { OrganizacaoRepository } from '../../core/organizacao/organizacao.repository';
 import { ConsultarAuditoriaDto } from './consultar-auditoria.dto';
+import { ConsultarConvitesEmitidosDto } from './consultar-convites-emitidos.dto';
 
 class CriarOrganizacaoDto {
   @IsString()
@@ -72,9 +73,9 @@ export class OrganizacaoController {
 
   @Get('convites/emitidos')
   @ApiHeader({ name: 'X-Organizacao-Id', required: false })
-  listarConvitesEmitidos() {
+  listarConvitesEmitidos(@Query() consulta: ConsultarConvitesEmitidosDto) {
     this.organizacaoAtual();
-    return this.organizacoes.listarConvitesEmitidos();
+    return this.organizacoes.listarConvitesEmitidos(consulta);
   }
 
   @Delete('convites/:idConvite')
