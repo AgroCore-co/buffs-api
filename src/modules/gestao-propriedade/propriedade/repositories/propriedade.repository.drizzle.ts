@@ -208,22 +208,11 @@ export class PropriedadeRepositoryDrizzle {
     await this.databaseService.db.execute(sql`SELECT buffs_transferir_titularidade(${id}::uuid, ${idNovoTitular}::uuid)`);
   }
 
-  /**
-   * Remove uma propriedade
-   */
-  async remover(id: string) {
-    try {
-      const agora = new Date().toISOString();
-      await this.databaseService.db.update(propriedade)
-        .set({ deletedAt: agora, updatedAt: agora })
-        .where(and(eq(propriedade.idPropriedade, id), isNull(propriedade.deletedAt)));
-    } catch (error) {
-      this.logger.logError(error, {
-        repository: 'PropriedadeRepositoryDrizzle',
-        method: 'remover',
-        id,
-      });
-      throw new InternalServerErrorException(`Erro ao remover propriedade: ${error.message}`);
-    }
+  async restaurar(id: string): Promise<void> {
+    await this.databaseService.db.execute(sql`SELECT buffs_restaurar_propriedade(${id}::uuid)`);
+  }
+
+  async remover(id: string): Promise<void> {
+    await this.databaseService.db.execute(sql`SELECT buffs_remover_propriedade(${id}::uuid)`);
   }
 }

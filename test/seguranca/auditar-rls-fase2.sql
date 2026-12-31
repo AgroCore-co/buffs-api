@@ -38,8 +38,9 @@ DECLARE
     'buffs_indexar_propriedades_auditoria', 'buffs_le_endereco',
     'buffs_listar_convites', 'buffs_listar_convites_emitidos', 'buffs_listar_membros_propriedades',
     'buffs_paginar_convites_emitidos', 'buffs_paginar_membros_propriedades',
-    'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_resolver_identidade',
-    'buffs_sair_organizacao', 'buffs_transferir_titularidade'
+    'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_remover_propriedade',
+    'buffs_resolver_identidade',
+    'buffs_restaurar_propriedade', 'buffs_sair_organizacao', 'buffs_transferir_titularidade'
   ];
   rotinas_atuais text[];
 BEGIN
@@ -107,7 +108,7 @@ BEGIN
 
     colunas_update := CASE tabela
       WHEN 'endereco' THEN ARRAY['pais','estado','cidade','bairro','rua','cep','numero','ponto_referencia','deleted_at']
-      WHEN 'propriedade' THEN ARRAY['nome','p_abcb','tipo_manejo','deleted_at','updated_at']
+      WHEN 'propriedade' THEN ARRAY['nome','p_abcb','tipo_manejo','updated_at']
       WHEN 'usuario' THEN ARRAY['nome','telefone','id_endereco','updated_at']
       WHEN 'usuariopropriedade' THEN ARRAY['cargo']
       WHEN 'organizacao' THEN ARRAY[]::text[]

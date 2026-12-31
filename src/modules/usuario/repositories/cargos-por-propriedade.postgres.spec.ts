@@ -237,6 +237,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoSaidaOrganizacao);
     const migracaoTransferenciaTitularidade = readFileSync('drizzle/0026_transferencia-titularidade.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoTransferenciaTitularidade);
+    const migracaoRestauracaoPropriedade = readFileSync('drizzle/0027_restauracao-propriedade.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoRestauracaoPropriedade);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -1986,6 +1988,144 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await api.get('/organizacoes').set('Authorization', tokens.get(titular)!).expect(200)
         .expect(({ body }) => expect(body.map(item => item.idOrganizacao)).toEqual([outraOrg]));
     } finally {
+      await app.close();
+    }
+  }, 20000);
+
+  it('restaura e audita a propriedade preservando vínculos, exclusões na sincronização e o titular atual', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    const bancoApi = new Pool({ connectionString: urlApi.href });
+    try {
+      await app.init();
+      const [org, outraOrg, titular, sucessor, membro, revogado, fazenda, disputa, fora, doMembro, ativo, excluido, externo] =
+        Array.from({ length: 13 }, () => randomUUID());
+      const contas = [titular, sucessor, membro, revogado];
+      await pool.query(`
+        INSERT INTO usuario (id_usuario,auth_id,cargo)
+        SELECT id, 'restauracao-' || id, 'FUNCIONARIO' FROM unnest($1::uuid[]) AS conta(id)
+      `, [contas]);
+      await pool.query("INSERT INTO organizacao (id_organizacao,nome) VALUES ($1,'Restauração A'),($2,'Restauração B')", [org, outraOrg]);
+      await pool.query(`
+        INSERT INTO usuarioorganizacao (id_organizacao,id_usuario,cargo)
+        VALUES ($1,$3,'ADMIN'),($1,$4,'ADMIN'),($1,$5,'MEMBRO'),($1,$6,'MEMBRO'),($2,$3,'ADMIN')
+      `, [org, outraOrg, ...contas]);
+      await pool.query(`
+        INSERT INTO propriedade (id_propriedade,id_organizacao,id_dono,deleted_at)
+        VALUES ($1,$5,$7,NULL),($2,$5,$7,'2025-05-01'),($3,$6,$7,'2025-05-01'),($4,$5,$8,'2025-05-01')
+      `, [fazenda, disputa, fora, doMembro, org, outraOrg, titular, membro]);
+      await pool.query(`
+        INSERT INTO usuariopropriedade (id_usuario,id_propriedade,id_organizacao,cargo)
+        VALUES ($1,$3,$4,'VETERINARIO'),($2,$3,$4,'FUNCIONARIO')
+      `, [membro, revogado, fazenda, org]);
+      await pool.query(`
+        INSERT INTO bufalo (id_bufalo,id_propriedade,status,dt_nascimento,updated_at,deleted_at) VALUES
+          ($1,$4,true,'2020-01-01','2025-04-01',NULL),
+          ($2,$4,true,'2020-01-01','2025-04-03','2025-04-03'),
+          ($3,$5,true,'2020-01-01','2025-04-03',NULL)
+      `, [ativo, excluido, externo, fazenda, fora]);
+
+      const api = request(app.getHttpServer());
+      const tokens = new Map<string, string>(contas.map(id => [id, 'Bearer ' + sign({ sub: 'restauracao-' + id }, segredo)]));
+      const restaurar = (ator: string, propriedade: string) => api.patch(`/propriedades/${propriedade}/restaurar`)
+        .set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', org);
+      const listar = (ator: string) => api.get('/propriedades').set('Authorization', tokens.get(ator)!)
+        .set('X-Organizacao-Id', org);
+      const sincronizar = (ator: string, propriedade: string, updatedAt?: string) =>
+        api.get('/sync/bufalos').set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', org)
+          .query({ propriedadeId: propriedade, ...(updatedAt ? { updated_at: updatedAt } : {}) });
+      const tipo = 'PROPRIEDADE_RESTAURADA';
+      const historico = (ator: string, idPropriedade: string, organizacao = org) => api.get('/organizacoes/auditoria')
+        .set('Authorization', tokens.get(ator)!).set('X-Organizacao-Id', organizacao).query({ tipo, idPropriedade, cursor: 'inicio' });
+
+      await sincronizar(membro, fazenda).expect(200);
+      await api.delete(`/usuarios/funcionarios/${revogado}/propriedade/${fazenda}`)
+        .set('Authorization', tokens.get(titular)!).set('X-Organizacao-Id', org).expect(200);
+      await api.delete('/propriedades/' + fazenda).set('Authorization', tokens.get(titular)!).set('X-Organizacao-Id', org).expect(204);
+      const { rows: [remocao] } = await pool.query('SELECT updated_at::text FROM propriedade WHERE id_propriedade = $1', [fazenda]);
+      await listar(titular).expect(200).expect(({ body }) => expect(body.propriedades).toEqual([]));
+      await sincronizar(titular, fazenda).expect(404);
+      await sincronizar(membro, fazenda).expect(404);
+      await restaurar(sucessor, fazenda).expect(403);
+      await restaurar(membro, doMembro).expect(403);
+      await restaurar(titular, fora).expect(404);
+
+      const db = app.get(DatabaseService);
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: org }, () => db.db.execute(sql`
+        UPDATE propriedade SET deleted_at = NULL WHERE id_propriedade = ${fazenda}
+      `))).rejects.toMatchObject({ cause: { code: '42501' } });
+      const reversao = new Error('Reverter restauração');
+      await expect(db.executarComoUsuario({ idUsuario: titular, idOrganizacao: org }, () => db.db.transaction(async tx => {
+        await tx.execute(sql`SELECT buffs_restaurar_propriedade(${fazenda}::uuid)`);
+        expect((await tx.execute(sql`
+          SELECT id_ator FROM auditoriaorganizacao WHERE tipo = ${tipo} AND id_propriedade = ${fazenda}
+        `)).rows).toEqual([{ id_ator: titular }]);
+        throw reversao;
+      }))).rejects.toBe(reversao);
+      await sincronizar(titular, fazenda).expect(404);
+      await historico(titular, fazenda).expect(200).expect({ data: [], proximoCursor: null });
+
+      await Promise.all([restaurar(titular, fazenda).expect(204), restaurar(titular, fazenda).expect(204)]);
+      expect((await pool.query(`
+        SELECT deleted_at, updated_at > $2::timestamptz AS atualizado FROM propriedade WHERE id_propriedade = $1
+      `, [fazenda, remocao.updated_at])).rows).toEqual([{ deleted_at: null, atualizado: true }]);
+      await listar(titular).expect(200)
+        .expect(({ body }) => expect(body.propriedades).toEqual([expect.objectContaining({ idPropriedade: fazenda })]));
+      await listar(membro).expect(200)
+        .expect(({ body }) => expect(body.propriedades).toEqual([expect.objectContaining({ idPropriedade: fazenda })]));
+      await listar(revogado).expect(200).expect(({ body }) => expect(body.propriedades).toEqual([]));
+      await sincronizar(revogado, fazenda).expect(404);
+      await sincronizar(titular, fora).expect(404);
+      await sincronizar(membro, fazenda).expect(200).expect(({ body }) => expect(body).toEqual([
+        expect.objectContaining({ idBufalo: excluido, deletedAt: expect.any(String) }),
+        expect.objectContaining({ idBufalo: ativo, deletedAt: null }),
+      ]));
+      await sincronizar(titular, fazenda, '2025-04-02T00:00:00Z').expect(200)
+        .expect(({ body }) => expect(body).toEqual([expect.objectContaining({ idBufalo: excluido, deletedAt: expect.any(String) })]));
+      await api.get('/bufalos').query({ page: 1, limit: 10 }).set('Authorization', tokens.get(titular)!).set('X-Organizacao-Id', org)
+        .expect(200).expect(({ body }) => expect(body.data).toEqual([expect.objectContaining({ idBufalo: ativo })]));
+      await historico(titular, fazenda).expect(200).expect(({ body }) => {
+        expect(body.data).toEqual([expect.objectContaining({ tipo, idOrganizacao: org, idAtor: titular, idUsuario: titular, idPropriedade: fazenda })]);
+        expect(body.proximoCursor).toBeNull();
+      });
+      await historico(titular, fazenda, outraOrg).expect(200).expect({ data: [], proximoCursor: null });
+
+      // A transferência já mudou o titular na transação que ainda detém o lock.
+      const escritor = await bancoApi.connect();
+      let tentativa: Promise<request.Response> | undefined;
+      let aguardou = false;
+      try {
+        await escritor.query('BEGIN');
+        await escritor.query("SELECT set_config('buffs.usuario_id',$1,true), set_config('buffs.organizacao_id',$2,true)", [titular, org]);
+        await escritor.query('SELECT buffs_transferir_titularidade($1,$2)', [disputa, sucessor]);
+        tentativa = Promise.resolve(restaurar(titular, disputa));
+        for (let i = 0; i < 100; i++) {
+          const { rows: [atividade] } = await pool.query(`
+            SELECT EXISTS (SELECT FROM pg_stat_activity
+              WHERE usename = $1 AND wait_event_type = 'Lock' AND query LIKE '%buffs_restaurar_propriedade%') AS aguardando
+          `, [loginApi]);
+          if (atividade.aguardando) { aguardou = true; break; }
+          await esperar(20);
+        }
+        await escritor.query('COMMIT');
+      } finally {
+        try { await escritor.query('ROLLBACK'); } finally { escritor.release(); }
+      }
+      expect((await tentativa!).status).toBe(403);
+      expect(aguardou).toBe(true);
+      await historico(titular, disputa).expect(200).expect({ data: [], proximoCursor: null });
+      await sincronizar(sucessor, disputa).expect(404);
+      await restaurar(sucessor, disputa).expect(204);
+      await sincronizar(sucessor, disputa).expect(200).expect([]);
+      await historico(sucessor, disputa).expect(200).expect(({ body }) =>
+        expect(body.data).toEqual([expect.objectContaining({ idAtor: sucessor, idUsuario: sucessor, idPropriedade: disputa })]));
+    } finally {
+      await bancoApi.end();
       await app.close();
     }
   }, 20000);

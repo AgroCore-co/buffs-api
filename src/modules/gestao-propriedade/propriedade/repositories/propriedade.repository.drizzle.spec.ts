@@ -2,16 +2,13 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { PropriedadeRepositoryDrizzle } from './propriedade.repository.drizzle';
 
 describe('Remoção de propriedade preserva vínculos históricos', () => {
-  it('marca exclusão lógica sem precisar de DELETE no banco', async () => {
-    const where = jest.fn().mockResolvedValue([]);
-    const set = jest.fn().mockReturnValue({ where });
-    const excluir = jest.fn();
-    const repo = new PropriedadeRepositoryDrizzle({ db: { update: () => ({ set }), delete: excluir } } as any, {} as any);
+  it('usa a função de exclusão lógica com o identificador parametrizado', async () => {
+    const execute = jest.fn().mockResolvedValue([]);
+    const repo = new PropriedadeRepositoryDrizzle({ db: { execute } } as any, {} as any);
     await repo.remover('propriedade');
-    expect(excluir).not.toHaveBeenCalled();
-    expect(set).toHaveBeenCalledWith({ deletedAt: expect.any(String), updatedAt: expect.any(String) });
-    expect(new PgDialect().sqlToQuery(where.mock.calls[0][0])).toMatchObject({
-      sql: expect.stringContaining('"propriedade"."deleted_at" is null'),
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(new PgDialect().sqlToQuery(execute.mock.calls[0][0])).toMatchObject({
+      sql: 'SELECT buffs_remover_propriedade($1::uuid)',
       params: ['propriedade'],
     });
   });

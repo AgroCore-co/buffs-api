@@ -86,14 +86,28 @@ export class PropriedadeService {
     try {
       await this.propriedadeRepo.transferirTitularidade(id, idNovoTitular);
     } catch (erro) {
-      const falha = erro as { cause?: { code?: string }; code?: string } | null;
-      switch (falha?.cause?.code ?? falha?.code) {
-        case '42501': throw new ForbiddenException('A transferência exige o titular atual com cargo de administrador na organização.');
-        case 'P0002': throw new NotFoundException('Propriedade não encontrada na organização.');
-        case 'P0404': throw new NotFoundException('Novo titular sem vínculo na organização.');
-        case '40001': throw new ConflictException('A titularidade ou um vínculo mudou durante a operação.');
-        default: throw erro;
-      }
+      this.tratarErroTitularidade(erro, 'transferência');
+    }
+  }
+
+  async restaurar(id: string): Promise<void> {
+    try {
+      await this.propriedadeRepo.restaurar(id);
+    } catch (erro) {
+      this.tratarErroTitularidade(erro, 'restauração');
+    }
+  }
+
+  private tratarErroTitularidade(erro: unknown, operacao: 'transferência' | 'restauração' | 'remoção'): never {
+    const falha = erro as { cause?: { code?: string }; code?: string } | null;
+    switch (falha?.cause?.code ?? falha?.code) {
+      case '42501':
+        if (operacao === 'remoção') throw new NotFoundException('Propriedade não encontrada na organização.');
+        throw new ForbiddenException(`A ${operacao} exige o titular atual com cargo de administrador na organização.`);
+      case 'P0002': throw new NotFoundException('Propriedade não encontrada na organização.');
+      case 'P0404': throw new NotFoundException('Novo titular sem vínculo na organização.');
+      case '40001': throw new ConflictException('A titularidade ou um vínculo mudou durante a operação.');
+      default: throw erro;
     }
   }
 
@@ -101,20 +115,11 @@ export class PropriedadeService {
    * Remove uma propriedade, verificando a posse antes de deletar.
    * Apenas donos podem remover propriedades.
    */
-  async remove(id: string, user: any) {
-    const userId = await this.authHelper.getUserId(user);
-
-    // Verifica se o usuário é DONO da propriedade (apenas donos podem deletar)
-    await this.authHelper.validatePropriedadeAccess(userId, id);
-    const propriedade = await this.propriedadeRepo.buscarPropriedadeComoDono(id, userId);
-
-    if (!propriedade) {
-      throw new NotFoundException(`Propriedade com ID ${id} não encontrada ou você não tem permissão para removê-la.`);
+  async remove(id: string): Promise<void> {
+    try {
+      await this.propriedadeRepo.remover(id);
+    } catch (erro) {
+      this.tratarErroTitularidade(erro, 'remoção');
     }
-
-    await this.propriedadeRepo.remover(id);
-
-    // Retornar void é a prática padrão para DELETE, resultando em status 204 No Content.
-    return;
   }
 }

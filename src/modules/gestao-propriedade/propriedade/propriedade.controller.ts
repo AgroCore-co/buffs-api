@@ -109,13 +109,21 @@ Cria a propriedade vinculada ao endereço criado no passo anterior.
     await this.propriedadeService.transferirTitularidade(id, dto.idNovoTitular);
   }
 
+  @Patch(':id/restaurar')
+  @HttpCode(204)
+  @ApiHeader({ name: 'X-Organizacao-Id', required: false })
+  @ApiOperation({ summary: 'Restaura uma propriedade removida na organização ativa' })
+  async restaurar(@Param('id', ParseUUIDPipe) id: string) {
+    await this.propriedadeService.restaurar(id);
+  }
+
   @Delete(':id')
   @HttpCode(204)
   @ApiOperation({ summary: 'Deleta uma propriedade' })
   @ApiResponse({ status: 204, description: 'Propriedade deletada com sucesso.' })
   @ApiResponse({ status: 401, description: 'Não autorizado.' })
   @ApiResponse({ status: 404, description: 'Propriedade não encontrada ou não pertence a este usuário.' })
-  remove(@Param('id', ParseUUIDPipe) id: string, @User() user: any) {
-    return this.propriedadeService.remove(id, user);
+  remove(@Param('id', ParseUUIDPipe) id: string) {
+    return this.propriedadeService.remove(id);
   }
 }

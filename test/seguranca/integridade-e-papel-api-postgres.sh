@@ -865,6 +865,7 @@ SQL
 "${psql[@]}" < "$root/drizzle/0024_gestao-cargos-organizacao.sql"
 "${psql[@]}" < "$root/drizzle/0025_saida-voluntaria-organizacao.sql"
 "${psql[@]}" < "$root/drizzle/0026_transferencia-titularidade.sql"
+"${psql[@]}" < "$root/drizzle/0027_restauracao-propriedade.sql"
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 

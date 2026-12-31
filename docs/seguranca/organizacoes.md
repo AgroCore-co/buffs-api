@@ -34,6 +34,14 @@ O PostgreSQL serializa a transferência com a saída, a revogação e a troca de
 
 Cada alteração grava `TITULARIDADE_PROPRIEDADE_TRANSFERIDA` na mesma transação e informa `idAtor`, `idPropriedade`, `idTitularAnterior` e `idUsuario` (o novo titular). Na consulta de auditoria, o filtro de conta desse evento corresponde ao novo titular. Solicitar a transferência para o próprio titular retorna HTTP 204 sem gerar um evento.
 
+### Restauração de propriedades
+
+A migração `0027` adiciona `PATCH /propriedades/:id/restaurar`. O titular atual precisa ser administrador da organização ativa. A requisição retorna HTTP 204 e atualiza a data de modificação quando reativa a propriedade. Repetir a operação em uma propriedade ativa retorna HTTP 204 sem gerar outro evento. A restauração grava `PROPRIEDADE_RESTAURADA` na mesma transação, com o titular como ator e conta afetada.
+
+A restauração e a transferência de titularidade usam o mesmo bloqueio por organização. O PostgreSQL confere a titularidade depois de obter o bloqueio. A propriedade volta às listagens ativas e à sincronização para quem conserva acesso pelo vínculo atual. Registros filhos removidos continuam excluídos das listagens operacionais, e suas marcações de exclusão permanecem disponíveis na sincronização conforme o cursor usado. Vínculos revogados continuam sem acesso.
+
+`DELETE /propriedades/:id` continua marcando a remoção lógica e exige o titular atual na organização ativa. O papel da API usa funções específicas para alterar o estado de remoção.
+
 ### Filtros e paginação de membros
 
 A partir da migração `0023`, `GET /organizacoes/membros` aceita `idPropriedade`, `cargoOrganizacao` (`ADMIN` ou `MEMBRO`) e `cargoPropriedade` (`PROPRIETARIO`, `GERENTE`, `FUNCIONARIO` ou `VETERINARIO`). Ao combinar propriedade e cargo local, ambos devem corresponder ao mesmo vínculo ativo. O filtro seleciona os membros e cada item retorna todas as propriedades ativas do membro na organização.
