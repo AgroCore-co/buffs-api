@@ -3,7 +3,7 @@
 # ========================================
 # Uso:
 #   cd /home/ec2-user/buffs-api
-#   docker-compose -f infra/docker-compose.prod.yml up -d --build
+#   docker compose --env-file .env -f infra/docker-compose.prod.yml up -d --build
 #
 # Variaveis de ambiente lidas do .env na raiz do projeto.
 # ========================================
@@ -75,23 +75,17 @@ services:
     build:
       context: ../../buffs-ia
       dockerfile: Dockerfile
-      args:
-        SUPABASE_URL: ${SUPABASE_URL}
-        SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
     image: buffs-ia:latest
     container_name: buffs-ia
     restart: unless-stopped
     expose:
       - "8000"
-    env_file:
-      - ../.env
     environment:
-      MODEL_FILE: /app/models/modelo_producao_individual.joblib
-      MODEL_INFO_FILE: /app/models/modelo_producao_individual_info.json
-    volumes:
-      - ia_models:/app/models
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_ROLE_KEY: ${SUPABASE_SERVICE_ROLE_KEY}
+      IA_INTERNAL_KEY: ${IA_INTERNAL_KEY}
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/').read()"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health').read()"]
       interval: 30s
       timeout: 10s
       retries: 5
@@ -126,8 +120,6 @@ services:
     depends_on:
       buffs-etl-worker:
         condition: service_healthy
-      buffs-ia:
-        condition: service_healthy
     volumes:
       - ../temp/uploads:/app/temp/uploads
     networks:
@@ -138,8 +130,6 @@ services:
 # ========================================
 volumes:
   rabbitmq_data:
-    driver: local
-  ia_models:
     driver: local
 
 # ========================================

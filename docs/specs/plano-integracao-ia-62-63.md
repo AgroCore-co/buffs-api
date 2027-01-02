@@ -76,3 +76,19 @@ Ordenha, resumo e métricas de lactação consultam os níveis uma vez por requi
 As rotas de genealogia e simulação compartilham a autorização e a consulta de machos por fêmea. A API consulta os nomes das duas listas de uma vez e só inclui machos ativos da propriedade. A resposta inclui `paisConhecidosFemea`, `paisConhecidos` e `machosEvitar` com parentesco. Zero pais conhecidos significa genealogia incompleta. Quando um candidato aparece nas duas listas, prevalece a indicação de evitar.
 
 A simulação usa a propriedade comum dos animais e deixa de enviar `incluir_predicao_femea`. Os dados familiares continuam sendo calculados pela IA a partir dos dados daquela propriedade. Antes de devolver o resultado, a API confere os identificadores dos animais nos grupos e na produção familiar. Uma referência fora do escopo invalida a resposta inteira, pois as médias também poderiam incluir o registro indevido.
+
+## Implementação local do bloco 5
+
+A rota `POST /producao/predicao` foi retirada da API. Consumidores da rota antiga precisam migrar para `GET /producao/previsao-ciclo/:id_bufala`. A mudança é incompatível com o contrato anterior.
+
+O Compose passa `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY` e `IA_INTERNAL_KEY` ao FastAPI em execução. A API pode iniciar enquanto a IA está desligada. A verificação de saúde da IA consulta `/health`.
+
+### Repetir o teste de integração
+
+Com `buffs-ia` na pasta irmã, Docker local em execução e as dependências Python instaladas em um ambiente virtual, rode na raiz da API.
+
+```bash
+BUFFS_IA_PYTHON="$PWD/../buffs-ia/.venv/bin/python" npm run test:multitenancy
+```
+
+Use um caminho absoluto para o executável Python se o ambiente estiver fora da pasta irmã. Se a pasta da IA estiver em outro local, forneça seu caminho em `BUFFS_IA_DIR`. O teste usa PostgREST v12.2.3 e PostgreSQL 17 descartáveis, FastAPI em loopback, o papel restrito `buffs_api` e dados fictícios no mesmo banco. Um gateway local reproduz o prefixo `/rest/v1` do Supabase. A suíte confere o contrato das rotas, o isolamento, a deduplicação e o funcionamento da API com a IA desligada.

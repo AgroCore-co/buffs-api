@@ -1,5 +1,7 @@
 # PRODUCAO - Predicao com IA
 
+> Registro histórico. O contrato atual de previsão e do serviço de IA está no [plano de integração](../plano-integracao-ia-62-63.md).
+
 ## PROD-IA-001 - Endpoint de predicao exige autenticacao e entrada minima
 
 - Contexto de negocio:

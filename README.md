@@ -200,7 +200,7 @@ Copie o `.env.example` e preencha as variáveis obrigatórias:
 | `RABBITMQ_URL` | ✅ | URL AMQP — padrão: `amqp://admin:admin@localhost:5672` |
 | `ETL_BASE_URL` | ✅ | URL do worker ETL Go — padrão: `http://localhost:8081` |
 | `ETL_INTERNAL_KEY` | ✅ | Chave interna (`X-Internal-Key`) para o ETL |
-| `IA_API_URL` | ✅ | URL do serviço de predição (buffs-ia) |
+| `IA_API_URL` | | URL interna do serviço `buffs-ia` (padrão local `http://localhost:8000`) |
 | `PORT` | — | Porta da API — padrão: `3001` |
 | `NODE_ENV` | — | `development` ou `production` |
 | `CORS_ORIGIN` | — | Origens permitidas, separadas por vírgula |
@@ -290,7 +290,7 @@ buffs-api/
 
 **Lactação** (`/lactacao`), **Ordenhas** (`/ordenhas`), **Produção Diária** (`/producao-diaria`), **Retiradas** (`/retiradas`), **Laticínios** (`/laticinios`) — Ciclo completo de produção leiteira com soft delete.
 
-**Predição** (`POST /producao/predicao`) — Predição de produção individual via serviço de IA com timeout de 30s.
+**Previsão de ciclo** (`GET /producao/previsao-ciclo/:id_bufala`) consulta a previsão de lactação do serviço de IA. A remoção de `POST /producao/predicao` é uma quebra de contrato para consumidores da rota antiga.
 
 ### Saúde e Zootecnia
 

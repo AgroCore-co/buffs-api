@@ -118,7 +118,7 @@ Authorization: Bearer <access_token>
 ### Producao de leite
 - \`/lactacao\` -> \`/ordenhas\` -> \`/producao-diaria\` -> \`/retiradas\`.
 
-- \`/laticinios\` para gestao de compradores e \`/producao/predicao\` para predicao assistida por IA.
+- \`/laticinios\` para gestao de compradores e \`/producao/previsao-ciclo/:id_bufala\` para previsão de ciclo.
 
 ### Alertas e monitoramento
 - \`/alertas\` para criacao, listagem e tratamento.

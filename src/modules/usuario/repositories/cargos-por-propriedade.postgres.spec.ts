@@ -9,6 +9,7 @@ import { ProducaoRepositoryDrizzle } from '../../alerta/repositories/producao.re
 import { Test } from '@nestjs/testing';
 import * as ExcelJS from 'exceljs';
 import { sign } from 'jsonwebtoken';
+import { prepararIaLocal } from '../../../../test/ia-integracao-local';
 import request = require('supertest');
 import { AppModule } from '../../../app.module';
 import { DatabaseService } from '../../../core/database/database.service';
@@ -717,6 +718,119 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   }, 20000);
 
+  const pythonIa = process.env.BUFFS_IA_PYTHON;
+  (pythonIa ? it : it.skip)('integra NestJS, FastAPI e PostgREST no mesmo PostgreSQL local', async () => {
+    const [femea, touro, outroMacho, idCiclo, cicloEncerrado] = Array.from({ length: 5 }, () => randomUUID());
+    const segredo = 'segredo-local-integracao-backends';
+    const ano = new Date().getFullYear();
+    const dia = (dias: number) => new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 10);
+    const referencias = Array.from({ length: 12 }, () => randomUUID());
+    const ids = [femea, touro, outroMacho, ...referencias];
+
+    await pool.query(`GRANT USAGE ON SCHEMA "${namespace}" TO service_role;
+      GRANT SELECT ON usuario, usuarioorganizacao, usuariopropriedade, propriedade, bufalo, materialgenetico,
+        ciclolactacao, dadoslactacao, dadosreproducao, dadossanitarios TO service_role`);
+
+    const ia = await prepararIaLocal(url!, namespace, pythonIa!);
+    let app: Awaited<ReturnType<typeof moduloLocal>> | undefined;
+    async function moduloLocal() {
+      const modulo = await Test.createTestingModule({ imports: [AppModule] })
+        .overrideProvider(ConfigService).useValue(new ConfigService({
+          DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_API_URL: ia.urlIa, IA_INTERNAL_KEY: ia.chave,
+        }))
+        .overrideProvider(SupabaseService).useValue({})
+        .compile();
+      const aplicacao = modulo.createNestApplication({ logger: false });
+      aplicacao.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+      return aplicacao;
+    }
+
+    try {
+      await pool.query(`INSERT INTO bufalo (id_bufalo,id_propriedade,nome,sexo,status)
+        SELECT id, $2, 'Animal da integração', 'F', true FROM unnest($1::uuid[]) AS id`, [ids, fazendaA]);
+      await pool.query(`UPDATE bufalo SET sexo = 'M' WHERE id_bufalo IN ($1,$2)`, [touro, outroMacho]);
+      await pool.query(`UPDATE bufalo SET id_pai = $2 WHERE id_bufalo = $1`, [femea, touro]);
+      await pool.query(`INSERT INTO ciclolactacao (id_ciclo_lactacao,id_propriedade,id_bufala,dt_parto,dt_secagem_real,padrao_dias,status)
+        VALUES ($1,$3,$4,$5,null,305,'Em Lactação'), ($2,$3,$4,make_date($6-1,1,1),make_date($6,1,1),305,'Seca')`,
+        [idCiclo, cicloEncerrado, fazendaA, femea, dia(150), ano]);
+      await pool.query(`INSERT INTO ciclolactacao (id_ciclo_lactacao,id_propriedade,id_bufala,dt_parto,dt_secagem_real,padrao_dias,status)
+        SELECT gen_random_uuid(),$2,id,$3::date,$3::date + 300,305,'Seca' FROM unnest($1::uuid[]) AS id`,
+        [referencias, fazendaA, dia(380)]);
+      await pool.query(`INSERT INTO dadoslactacao (id_lact,id_propriedade,id_bufala,id_ciclo_lactacao,dt_ordenha,qt_ordenha)
+        SELECT gen_random_uuid(), c.id_propriedade,c.id_bufala,c.id_ciclo_lactacao,c.dt_parto + dias * interval '1 day',
+          CASE WHEN c.id_ciclo_lactacao = $2 AND dias >= 147 THEN 4 ELSE 8 END
+        FROM ciclolactacao c CROSS JOIN LATERAL generate_series(1, CASE WHEN c.id_ciclo_lactacao = $2 THEN 149 ELSE 300 END) dias
+        WHERE c.id_bufala = ANY($1::uuid[])`, [ids, idCiclo]);
+
+      app = await moduloLocal();
+      await app.init();
+      const api = request(app.getHttpServer());
+      const login = (sub: string) => 'Bearer ' + sign({ sub, session_id: randomUUID() }, segredo);
+      const tokenDono = login('auth-dono-a');
+      const ler = (rota: string, org = orgA, token = tokenDono) => api.get(rota).set('Authorization', token).set('X-Organizacao-Id', org);
+      const previsao = '/producao/previsao-ciclo/' + femea;
+      const femeas = '/ordenhas/femeas/em-lactacao/' + fazendaA;
+      const resumo = '/ordenhas/bufala/' + femea + '/resumo-producao';
+      const painel = '/dashboard/lactacao/' + fazendaA + '?ano=' + ano;
+      const sync = '/sync/' + fazendaA + '/dashboard/lactacao';
+      const verificar = () => api.post('/alertas/verificar/' + fazendaA).query({ nichos: 'PRODUCAO' })
+        .set('Authorization', tokenDono).set('X-Organizacao-Id', orgA);
+
+      await api.post('/producao/predicao').set('Authorization', tokenDono).send({ idFemea: femea }).expect(404);
+      await ler(previsao).expect(503);
+      await ler(femeas).expect(200).expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({ idBufalo: femea, classificacao: null })));
+
+      await ia.iniciar();
+      await ler(previsao, orgB, login('auth-dono-b')).expect(404);
+      await ler(previsao).expect(200).expect(({ body }) => expect(body).toMatchObject({
+        idBufala: femea, situacao: 'em_lactacao', ciclo: { idCiclo }, quedaBrusca: expect.objectContaining({ percentual: expect.any(Number) }),
+      }));
+      await ler(femeas).expect(200).expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({
+        idBufalo: femea, classificacao: expect.any(String), nivel_provisorio: true,
+      })));
+      await ler(resumo).expect(200).expect(({ body }) => expect(body.referencia_externa.idCiclo).toBe(cicloEncerrado));
+      const { body: dashboard } = await ler(painel).expect(200);
+      expect(dashboard.ciclos).toContainEqual(expect.objectContaining({ id_ciclo_lactacao: cicloEncerrado, classificacao: expect.any(String) }));
+      await ler(sync).expect(200).expect(({ body }) => expect(body.data[0].ciclos).toEqual(dashboard.ciclos));
+
+      const { body: machos } = await ler('/reproducao/genealogia/machos-compativeis/' + femea).expect(200);
+      expect(machos.machosEvitar).toContainEqual(expect.objectContaining({ idBufalo: touro, parentesco: 'pai-filha' }));
+      expect(machos.machosCompativeis).toContainEqual(expect.objectContaining({ idBufalo: outroMacho, paisConhecidos: 0 }));
+      await ler('/reproducao/simulacao/machos-compativeis/' + femea).expect(200).expect(({ body }) => expect(body).toEqual(machos));
+      await api.post('/reproducao/simulacao').set('Authorization', tokenDono).set('X-Organizacao-Id', orgA)
+        .send({ idMacho: outroMacho, idFemea: femea }).expect(201)
+        .expect(({ body }) => expect(body.producaoFamilia.mae.quantidade).toBe(1));
+
+      const gerar = () => app!.get(DatabaseService).executarJobNaPropriedade(fazendaA,
+        () => app!.get(AlertaProducaoService).verificarQuedaProducao(fazendaA));
+      expect(await gerar()).toBe(1);
+      await verificar().expect(200).expect(({ body }) => expect(body.alertas_criados).toBe(0));
+      const { rows: [alerta] } = await pool.query('SELECT id_alerta FROM alertas WHERE animal_id = $1 AND tipo_evento_origem = $2',
+        [femea, 'QUEDA_PRODUCAO']);
+      await api.patch(`/alertas/${alerta.id_alerta}/visto`).query({ status: true })
+        .set('Authorization', tokenDono).set('X-Organizacao-Id', orgA).expect(200);
+      expect(await gerar()).toBe(0);
+
+      await ia.desligar();
+      await ler(previsao).expect(503);
+      await ler(sync).expect(200).expect(({ body }) => expect(body.data[0].ciclos.every(ciclo => ciclo.classificacao === null)).toBe(true));
+      await pool.query("UPDATE alertas SET created_at = now() - interval '16 days' WHERE id_alerta = $1", [alerta.id_alerta]);
+      const contagens = await Promise.all([gerar(), gerar()]);
+      expect(contagens.sort()).toEqual([0, 1]);
+    } finally {
+      try {
+        if (app) await app.close();
+      } finally {
+        await ia.fechar();
+        await pool.query('DELETE FROM alertas WHERE animal_id = ANY($1::uuid[])', [ids]);
+        await pool.query('DELETE FROM dadoslactacao WHERE id_bufala = ANY($1::uuid[])', [ids]);
+        await pool.query('DELETE FROM ciclolactacao WHERE id_bufala = ANY($1::uuid[])', [ids]);
+        await pool.query('DELETE FROM bufalo WHERE id_bufalo = $1', [femea]);
+        await pool.query('DELETE FROM bufalo WHERE id_bufalo = ANY($1::uuid[])', [ids]);
+      }
+    }
+  }, 45000);
+
   it('compartilha os candidatos entre rotas e recusa familiares de fora da propriedade na simulação', async () => {
     const segredo = 'segredo-local-de-touros';
     const [femea, livre, pai, irmao, inativo, excluido, fazendaVizinha, outraOrg] = Array.from({ length: 8 }, () => randomUUID());
@@ -856,6 +970,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       const token = (sub: string) => 'Bearer ' + sign({ sub, session_id: randomUUID() }, segredo);
       const ler = (rota: string, org = orgB, sub = 'auth-dono-b') => api.get(rota)
         .set('Authorization', token(sub)).set('X-Organizacao-Id', org);
+      await api.post('/producao/predicao').set('Authorization', token('auth-dono-b')).send({ idFemea: femea }).expect(404);
       const rotaPrevisao = '/producao/previsao-ciclo/' + femea;
       const rotaLista = '/ordenhas/femeas/em-lactacao/' + fazendaB;
       const rotaResumo = `/ordenhas/bufala/${femea}/resumo-producao`;

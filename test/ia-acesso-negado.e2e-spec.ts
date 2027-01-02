@@ -215,11 +215,11 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
     }
   });
 
-  it('deve retornar 403 em genealogia para usuario sem acesso ao animal', async () => {
-    await request(app.getHttpServer()).get(`/reproducao/genealogia/${femeaAId}/analise`).set(authHeaders(ownerB.token)).expect(403);
+  it('deve ocultar a genealogia de um animal de outra organização', async () => {
+    await request(app.getHttpServer()).get(`/reproducao/genealogia/${femeaAId}/analise`).set(authHeaders(ownerB.token)).expect(404);
   });
 
-  it('deve retornar 403 em simulacao para usuario sem acesso aos animais', async () => {
+  it('deve ocultar animais de outra organização na simulação', async () => {
     await request(app.getHttpServer())
       .post('/reproducao/simulacao')
       .set(authHeaders(ownerB.token))
@@ -227,10 +227,11 @@ describe('IA E2E - Acesso negado entre propriedades', () => {
         idMacho: machoAId,
         idFemea: femeaAId,
       })
-      .expect(403);
+      .expect(404);
   });
 
-  it('deve retornar 403 em predicao para usuario sem acesso ao animal', async () => {
-    await request(app.getHttpServer()).post('/producao/predicao').set(authHeaders(ownerB.token)).send({ idFemea: femeaAId }).expect(403);
+  it('oculta a previsão de outro animal e retira a rota antiga', async () => {
+    await request(app.getHttpServer()).get(`/producao/previsao-ciclo/${femeaAId}`).set(authHeaders(ownerB.token)).expect(404);
+    await request(app.getHttpServer()).post('/producao/predicao').set(authHeaders(ownerA.token)).send({ idFemea: femeaAId }).expect(404);
   });
 });

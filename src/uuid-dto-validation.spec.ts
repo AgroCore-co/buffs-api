@@ -23,7 +23,6 @@ const dtoModules = [
   './modules/rebanho/mov-lote/dto/create-mov-lote.dto',
   './modules/producao/producao-diaria/dto/create-producao-diaria.dto',
   './modules/producao/ordenha/dto/create-ordenha.dto',
-  './modules/producao/predicao-producao/dto/predicao-producao.dto',
   './modules/producao/lactacao/dto/create-lactacao.dto',
   './modules/producao/retirada/dto/create-retirada.dto',
   './modules/producao/laticinios/dto/create-laticinios.dto'

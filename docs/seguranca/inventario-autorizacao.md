@@ -159,7 +159,7 @@ Extração estática dos decorators TypeScript de classe e método. Os links apo
 
 | Operação | Método | Guards | Cargos declarados | Chamadas diretas |
 |---|---|---|---|---|
-| `POST /producao/predicao` | [predizerProducao](../../src/modules/producao/predicao-producao/predicao-producao.controller.ts#L21) | SupabaseAuthGuard | — | predicaoProducaoService.predizerProducaoIndividual |
+| `GET /producao/previsao-ciclo/:id_bufala` | [prever](../../src/modules/producao/analise-producao/analise-producao.controller.ts) | SupabaseAuthGuard | — | RLS do animal e do ciclo, com escopo de propriedade na IA |
 
 ## ProducaoDiariaController (8)
 
