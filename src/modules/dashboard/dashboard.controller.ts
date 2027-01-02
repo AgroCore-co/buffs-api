@@ -1,3 +1,4 @@
+import { User } from '../auth/decorators/user.decorator';
 import { Controller, Get, Param, ParseUUIDPipe, Query, UseGuards, ParseIntPipe } from '@nestjs/common';
 import { ApiTags, ApiOperation, ApiResponse, ApiParam, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { SupabaseAuthGuard } from '../auth/guards/auth.guard';
@@ -18,7 +19,7 @@ export class DashboardController {
 
   @ApiOperation({
     summary: 'Obter métricas de lactação por ciclo de uma propriedade',
-    description: 'Retorna ciclos de lactação de todas as bufalas fêmeas com classificação (Ótima, Boa, Mediana, Ruim)',
+    description: 'Retorna ciclos de lactação de todas as bufalas fêmeas com classificação (Ótima, Boa, Mediana, Fraca)',
   })
   @ApiParam({
     name: 'id_propriedade',
@@ -48,10 +49,11 @@ export class DashboardController {
   })
   async getLactacaoMetricas(
     @Param('id_propriedade', ParseUUIDPipe) id_propriedade: string,
+    @User() user: { sub: string },
     @Query('ano', new ParseIntPipe({ optional: true })) ano?: number,
   ): Promise<DashboardLactacaoDto> {
     const anoRef = ano ?? new Date().getFullYear();
-    return this.dashboardService.getLactacaoMetricas(id_propriedade, anoRef);
+    return this.dashboardService.getLactacaoMetricas(id_propriedade, anoRef, user.sub);
   }
 
   @Get('producao-mensal/:id_propriedade')

@@ -1,3 +1,4 @@
+import { AnaliseProducaoService } from '../analise-producao/analise-producao.service';
 import { Injectable, NotFoundException, InternalServerErrorException, BadRequestException } from '@nestjs/common';
 import { LoggerService } from '../../../core/logger/logger.service';
 import { AuthHelperService } from '../../../core/services/auth-helper.service';
@@ -23,6 +24,7 @@ export class OrdenhaService implements ISoftDelete {
     private readonly cicloRepository: LactacaoRepositoryDrizzle,
     private readonly alertasService: AlertasService,
     private readonly customLogger: LoggerService,
+    private readonly analise: AnaliseProducaoService,
   ) {}
 
   /**
@@ -507,10 +509,11 @@ export class OrdenhaService implements ISoftDelete {
     const idsBufalas = Array.from(new Set(ativos.map((ciclo) => ciclo.idBufala).filter((id): id is string => Boolean(id))));
     const idsCiclos = ativos.map((ciclo) => ciclo.idCicloLactacao);
 
-    const [bufalas, ciclosPorBufala, estatisticasPorCiclo] = await Promise.all([
+    const [bufalas, ciclosPorBufala, estatisticasPorCiclo, niveis] = await Promise.all([
       this.bufaloRepository.findActiveByIdsWithDetails(idsBufalas),
       this.cicloRepository.contarPorBufalas(idsBufalas),
       this.controleRepository.obterEstatisticasPorCiclos(idsCiclos),
+      this.analise.niveis(id_propriedade, user.sub),
     ]);
 
     const bufalasMap = new Map(bufalas.map((bufala) => [bufala.idBufalo, bufala]));
@@ -544,13 +547,16 @@ export class OrdenhaService implements ISoftDelete {
       // 6. Contar número do ciclo
       const count = ciclosPorBufala.get(bufala.idBufalo) || 0;
 
+      const nivel = niveis.ciclo(ciclo.idCicloLactacao, bufala.idBufalo);
       resultado.push({
         idBufalo: bufala.idBufalo,
         nome: bufala.nome,
         brinco: bufala.brinco || 'Sem brinco',
         idadeMeses: idadeMeses,
         raca: nomeRaca,
-        classificacao: '', // Será calculado após obter a média do rebanho
+        classificacao: nivel?.nivel ?? null,
+        nivel_provisorio: nivel?.provisorio ?? null,
+        motivo_sem_nivel: nivel?.motivoSemNivel ?? null,
         ciclo_atual: {
           id_ciclo_lactacao: ciclo.idCicloLactacao,
           numero_ciclo: count || 0,
@@ -573,26 +579,9 @@ export class OrdenhaService implements ISoftDelete {
       });
     }
 
-    // 7. Calcular média do rebanho e classificar
-    const mediaRebanho = resultado.length > 0 ? resultado.reduce((sum, f) => sum + f.producao_atual.total_produzido, 0) / resultado.length : 0;
-
-    // 8. Atribuir classificação baseada na média do rebanho
-    resultado.forEach((femea) => {
-      const totalProduzido = femea.producao_atual.total_produzido;
-      femea.classificacao =
-        totalProduzido >= mediaRebanho * 1.2
-          ? 'Ótima'
-          : totalProduzido >= mediaRebanho
-            ? 'Boa'
-            : totalProduzido >= mediaRebanho * 0.8
-              ? 'Mediana'
-              : 'Ruim';
-    });
-
     this.customLogger.log(`${resultado.length} fêmeas em lactação encontradas`, {
       module: 'OrdenhaService',
       method: 'findFemeasEmLactacao',
-      mediaRebanho: mediaRebanho.toFixed(2),
     });
 
     return resultado;
@@ -600,6 +589,7 @@ export class OrdenhaService implements ISoftDelete {
 
   async getResumoProducaoBufala(id_bufala: string, user: any): Promise<ResumoProducaoBufalaDto> {
     const idUsuario = await this.authHelper.getUserId(user);
+    id_bufala = id_bufala.toLowerCase();
 
     this.customLogger.log('Buscando resumo de produção da búfala', {
       module: 'OrdenhaService',
@@ -615,13 +605,13 @@ export class OrdenhaService implements ISoftDelete {
     }
 
     const idPropriedade = bufala.idPropriedade || bufala.propriedade?.idPropriedade;
-    if (idPropriedade) {
-      await this.authHelper.validatePropriedadeAccess(idUsuario, idPropriedade);
-    }
+    if (!idPropriedade || bufala.sexo !== 'F') throw new NotFoundException('Búfala não encontrada.');
+    await this.authHelper.validatePropriedadeAccess(idUsuario, idPropriedade);
 
-    const [cicloAtual, ciclosBufala] = await Promise.all([
+    const [cicloAtual, ciclosBufala, niveis] = await Promise.all([
       this.cicloRepository.buscarCicloAtivo(id_bufala),
       this.cicloRepository.listarPorBufala(id_bufala),
+      this.analise.niveis(idPropriedade, user.sub),
     ]);
 
     const idsCiclos = ciclosBufala.map((c) => c.idCicloLactacao);
@@ -711,7 +701,13 @@ export class OrdenhaService implements ISoftDelete {
       }))
       .sort((a, b) => a.data.localeCompare(b.data));
 
+    const referencia = niveis.referencia(id_bufala);
+    const referenciaValida = referencia && ciclosBufala.some(ciclo =>
+      ciclo.idCicloLactacao === referencia.idCiclo && (ciclo.status === 'Seca' || !!ciclo.dtSecagemReal));
+
     return {
+      nivel_ciclo_atual: cicloAtual ? niveis.ciclo(cicloAtual.idCicloLactacao, id_bufala)?.nivel ?? null : null,
+      referencia_externa: referenciaValida ? referencia : null,
       bufala: {
         id: bufala.idBufalo,
         nome: bufala.nome,

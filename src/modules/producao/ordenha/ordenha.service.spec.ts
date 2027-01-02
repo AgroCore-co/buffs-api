@@ -15,6 +15,10 @@ describe('OrdenhaService', () => {
   let repository: jest.Mocked<OrdenhaRepositoryDrizzle>;
   let authHelper: jest.Mocked<AuthHelperService>;
 
+  const analise = { niveis: jest.fn<any>().mockResolvedValue({
+    ciclo: () => undefined, referencia: () => undefined,
+  }) } as any;
+
   beforeEach(() => {
     repository = {
       buscarPorId: jest.fn(),
@@ -38,7 +42,7 @@ describe('OrdenhaService', () => {
       logError: jest.fn(),
     } as unknown as LoggerService;
 
-    service = new OrdenhaService(repository, authHelper, bufaloRepo, cicloRepo, alertasService, logger);
+    service = new OrdenhaService(repository, authHelper, bufaloRepo, cicloRepo, alertasService, logger, analise);
 
     authHelper.getUserId.mockResolvedValue('user-ordenha');
     authHelper.getUserPropriedades.mockResolvedValue(['prop-1']);
@@ -108,7 +112,7 @@ describe('OrdenhaService', () => {
     const animais = { findActiveByIdsWithDetails: jest.fn<any>().mockResolvedValue([{ idBufalo: 'macho', sexo: 'M' }]) };
     (repository as any).obterEstatisticasPorCiclos = jest.fn<any>().mockResolvedValue(new Map());
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn() };
-    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any, analise);
 
     await expect(sut.findFemeasEmLactacao('prop-1', {})).resolves.toEqual([]);
   });
@@ -123,7 +127,7 @@ describe('OrdenhaService', () => {
     const animais = { findById: jest.fn<any>().mockResolvedValue({ idBufalo: idBufala, idPropriedade: idBufala }) };
     (repository as any).criar = jest.fn<any>().mockResolvedValue({ idLact: 'nova', idCicloLactacao: idCiclo });
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn(), logApiRequest: jest.fn() };
-    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any, analise);
     const controller = new OrdenhaController(sut, logger as any);
     await expect(controller.create(dto, {})).resolves.toMatchObject({ idCicloLactacao: idCiclo });
     expect(repository.criar).toHaveBeenCalledWith(expect.objectContaining({ idCicloLactacao: idCiclo }), 'user-ordenha');
@@ -145,7 +149,7 @@ describe('OrdenhaService', () => {
       })),
     };
     const logger = { log: jest.fn(), warn: jest.fn(), logError: jest.fn() };
-    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any);
+    const sut = new OrdenhaService(repository, authHelper, animais as any, ciclos as any, {} as any, logger as any, analise);
     for (const patch of [
       { idPropriedade: 'prop-2' },
       { idBufala: 'animal-2' },

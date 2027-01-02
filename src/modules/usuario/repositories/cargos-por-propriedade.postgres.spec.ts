@@ -717,6 +717,120 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   }, 20000);
 
+  it('integra previsão e níveis nas rotas de produção com RLS e volta a exibir níveis após indisponibilidade', async () => {
+    const segredo = 'segredo-local-de-previsao';
+    const [femea, macho, ativo, encerrado, semNivel] = Array.from({ length: 5 }, () => randomUUID());
+    const ano = new Date().getFullYear();
+    const previsao = {
+      idBufala: femea, situacao: 'em_lactacao', ciclo: { idCiclo: ativo },
+      secagem: { data: '2027-05-01' }, prenhez: { dias: 100 }, quedaBrusca: null, campoFuturo: { valor: true },
+    };
+    const referencia = {
+      idCiclo: encerrado, cria: 1, total: 2000, mediaDia: 7, minimoTotal: 1900, minimoMediaDia: 6,
+      situacao: 'acima', duasOrdenhas: false,
+    };
+    let atual: string | null = 'Fraca';
+    let nivelEncerrado = 'Mediana';
+    let erro: number | undefined;
+    const ia = { get: jest.fn((url: string) => {
+      if (erro) return throwError(() => ({ response: { status: erro } }));
+      return of({ data: url.includes('/previsao-ciclo/') ? previsao : {
+        idPropriedade: fazendaB,
+        ciclos: [
+          { idCiclo: ativo, idBufala: femea, nivel: atual, provisorio: true, motivoSemNivel: atual ? null : 'ciclo_recente' },
+          { idCiclo: encerrado, idBufala: femea, nivel: nivelEncerrado, provisorio: false, motivoSemNivel: null },
+          { idCiclo: semNivel, idBufala: animalA, nivel: 'Ótima', provisorio: false, motivoSemNivel: null },
+        ],
+        referenciaExterna: { [femea]: referencia, [animalA]: { ...referencia, total: 999999 } },
+      } });
+    }) };
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({
+        DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_INTERNAL_KEY: 'chave-local',
+      }))
+      .overrideProvider(HttpService).useValue(ia)
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    try {
+      await pool.query(`INSERT INTO bufalo (id_bufalo,id_propriedade,nome,sexo,status)
+        VALUES ($1,$3,'Búfala da previsão','F',true), ($2,$3,'Macho da previsão','M',true)`, [femea, macho, fazendaB]);
+      await pool.query(`INSERT INTO ciclolactacao (id_ciclo_lactacao,id_propriedade,id_bufala,dt_parto,dt_secagem_real,padrao_dias,status)
+        VALUES ($1,$4,$5,make_date($6,2,1),null,305,'Em Lactação'),
+               ($2,$4,$5,make_date($6-1,3,1),make_date($6,1,7),305,'Seca'),
+               ($3,$4,$5,make_date($6-2,4,1),make_date($6,1,3),305,'Seca')`, [ativo, encerrado, semNivel, fazendaB, femea, ano]);
+      await app.init();
+      const api = request(app.getHttpServer());
+      const token = (sub: string) => 'Bearer ' + sign({ sub, session_id: randomUUID() }, segredo);
+      const ler = (rota: string, org = orgB, sub = 'auth-dono-b') => api.get(rota)
+        .set('Authorization', token(sub)).set('X-Organizacao-Id', org);
+      const rotaPrevisao = '/producao/previsao-ciclo/' + femea;
+      const rotaLista = '/ordenhas/femeas/em-lactacao/' + fazendaB;
+      const rotaResumo = `/ordenhas/bufala/${femea}/resumo-producao`;
+      const rotaDashboard = '/dashboard/lactacao/' + fazendaB + '?ano=' + ano;
+      const rotaSync = `/sync/${fazendaB}/dashboard/lactacao`;
+      await ler(rotaPrevisao).expect(200).expect(({ body }) => expect(body).toEqual(previsao));
+      await ler('/producao/previsao-ciclo/' + macho).expect(422);
+      await ler('/producao/previsao-ciclo/' + randomUUID()).expect(404);
+      await ler(rotaPrevisao, orgA, 'auth-dono-a').expect(404);
+      expect(ia.get).toHaveBeenCalledTimes(1);
+      expect(ia.get).toHaveBeenLastCalledWith(expect.stringContaining('/previsao-ciclo/'), expect.objectContaining({
+        headers: expect.objectContaining({ 'x-user-id': 'auth-dono-b', 'x-organizacao-id': orgB, 'x-propriedade-id': fazendaB }),
+      }));
+      await ler(rotaLista).expect(200).expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({
+        idBufalo: femea, classificacao: 'Fraca', nivel_provisorio: true, motivo_sem_nivel: null,
+      })));
+      await ler(rotaResumo).expect(200).expect(({ body }) => expect(body).toMatchObject({
+        nivel_ciclo_atual: 'Fraca', referencia_externa: referencia,
+      }));
+      const ciclosEsperados = [
+        expect.objectContaining({ id_ciclo_lactacao: encerrado, classificacao: 'Mediana' }),
+        expect.objectContaining({ id_ciclo_lactacao: semNivel, classificacao: null }),
+      ];
+      const { body: dashboard } = await ler(rotaDashboard).expect(200);
+      expect(dashboard.ciclos).toEqual(ciclosEsperados);
+      expect(ia.get).toHaveBeenCalledTimes(4);
+      await ler(rotaSync).expect(200).expect(({ body }) => expect(body.data[0].ciclos).toEqual(ciclosEsperados));
+      expect(ia.get).toHaveBeenCalledTimes(5);
+
+      for (const status of [403, 404, 422]) {
+        erro = status;
+        await ler(rotaPrevisao).expect(status);
+      }
+      erro = 503;
+      await ler(rotaPrevisao).expect(503);
+      await ler(rotaLista).expect(200).expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({
+        idBufalo: femea, classificacao: null, nivel_provisorio: null, motivo_sem_nivel: null,
+      })));
+      await ler(rotaResumo).expect(200).expect(({ body }) => expect(body).toMatchObject({
+        nivel_ciclo_atual: null, referencia_externa: null,
+      }));
+      await ler(rotaDashboard).expect(200).expect(({ body }) => {
+        expect(body.media_rebanho_ano).toBe(dashboard.media_rebanho_ano);
+        expect(body.ciclos.every(ciclo => ciclo.classificacao === null)).toBe(true);
+      });
+      await ler(rotaSync).expect(200).expect(({ body }) => {
+        expect(body.data[0].ciclos.every(ciclo => ciclo.classificacao === null)).toBe(true);
+      });
+
+      erro = undefined;
+      atual = null;
+      await ler(rotaLista).expect(200).expect(({ body }) => expect(body).toContainEqual(expect.objectContaining({
+        idBufalo: femea, classificacao: null, motivo_sem_nivel: 'ciclo_recente',
+      })));
+      nivelEncerrado = 'Boa';
+      await ler(rotaSync).expect(200).expect(({ body }) => expect(body.data[0].ciclos[0]).toMatchObject({
+        id_ciclo_lactacao: encerrado, classificacao: 'Boa',
+      }));
+      previsao.ciclo.idCiclo = cicloB;
+      await ler(rotaPrevisao).expect(502);
+    } finally {
+      await app.close();
+      await pool.query('DELETE FROM ciclolactacao WHERE id_bufala = $1', [femea]);
+      await pool.query('DELETE FROM bufalo WHERE id_bufalo IN ($1,$2)', [femea, macho]);
+    }
+  });
+
   it('serializa a queda de produção entre cron e API, preserva leitura e reabre a janela após 15 dias', async () => {
     const segredo = 'segredo-local-de-queda';
     const diaEmUtc = (dias: number) => new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 10);

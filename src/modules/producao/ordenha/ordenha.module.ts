@@ -1,3 +1,4 @@
+import { AnaliseProducaoModule } from '../analise-producao/analise-producao.module';
 import { Module } from '@nestjs/common';
 import { OrdenhaService } from './ordenha.service';
 import { OrdenhaController } from './ordenha.controller';
@@ -13,6 +14,7 @@ import { OrdenhaRepositoryDrizzle } from './repositories';
 
 @Module({
   imports: [
+    AnaliseProducaoModule,
     LoggerModule,
     AuthModule,
     AlertasModule,

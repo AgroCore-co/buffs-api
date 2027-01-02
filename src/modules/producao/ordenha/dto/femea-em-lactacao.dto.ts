@@ -1,3 +1,4 @@
+import { NIVEIS_PRODUCAO, NivelProducao } from '../../analise-producao/niveis-producao.dto';
 import { ApiProperty } from '@nestjs/swagger';
 
 /**
@@ -95,20 +96,18 @@ export class FemeaEmLactacaoDto {
   })
   raca: string;
 
-  /**
-   * Classificação da búfala baseada na produção comparada à média do rebanho.
-   * - Ótima: produção >= 120% da média
-   * - Boa: produção >= média
-   * - Mediana: produção >= 80% da média
-   * - Ruim: produção < 80% da média
-   * @example 'Ótima'
-   */
   @ApiProperty({
-    description: 'Classificação da produção (Ótima, Boa, Mediana, Ruim)',
+    description: 'Classificação da produção (Ótima, Boa, Mediana, Fraca)',
     example: 'Ótima',
-    enum: ['Ótima', 'Boa', 'Mediana', 'Ruim'],
+    enum: [...NIVEIS_PRODUCAO],
+    nullable: true,
   })
-  classificacao: string;
+  classificacao: NivelProducao | null;
+  @ApiProperty({ type: Boolean, nullable: true })
+  nivel_provisorio: boolean | null;
+
+  @ApiProperty({ type: String, nullable: true })
+  motivo_sem_nivel: string | null;
 
   /**
    * Informações do ciclo de lactação ativo.

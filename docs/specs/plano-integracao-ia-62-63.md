@@ -64,3 +64,9 @@ O job das 4h consulta `/quedas` com a identidade do titular ativo. A verificaç�
 Quando a IA está indisponível ou o job não encontra titular, a API compara os 7 dias completos mais recentes com os 30 anteriores em UTC. Exige pelo menos 3 e 10 dias válidos, respectivamente. Usa a menor redução entre litros por dia registrado e litros por ordenha e aplica o limite de 20%. Uma resposta válida com lista vazia encerra a verificação. Recusa da IA e resposta inválida ficam registradas como falhas da verificação.
 
 A primeira emissão abre uma janela de 360 horas por propriedade e animal, incluindo alertas removidos. Registros legados sem data de criação usam a data do alerta. A verificação programada e a manual compartilham a mesma transação de deduplicação. A leitura pessoal continua armazenada separadamente e a verificação contabiliza apenas novas inserções.
+
+## Implementação local do bloco 3
+
+A rota `GET /producao/previsao-ciclo/:id_bufala` consulta a IA depois de verificar a búfala no escopo da API. A API confere o animal e o ciclo retornados e mantém campos adicionais no JSON. A rota retorna 404 para animais ausentes ou ocultos pelo RLS, 422 para machos visíveis e repassa recusas 403 da IA. Indisponibilidade retorna 503.
+
+Ordenha, resumo e métricas de lactação consultam os níveis uma vez por requisição e combinam o resultado pelo ID do ciclo e da búfala. A referência externa do resumo pertence à búfala consultada e a um ciclo encerrado visível no banco. O dashboard e sua sincronização ordenam os níveis de Ótima a Fraca e exibem primeiro os ciclos classificados. Com a IA indisponível, as consultas operacionais conservam os totais e apresentam campos de nível nulos. A API limita a consulta a oito segundos e busca os níveis novamente na chamada seguinte.

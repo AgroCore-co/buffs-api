@@ -22,6 +22,7 @@ import { SyncQueryResult } from './repositories/sync.repository';
 
 type SyncUser = {
   email?: string;
+  sub?: string;
 } & Record<string, unknown>;
 
 interface PaginationInfo {
@@ -209,7 +210,7 @@ export class SyncService {
     await this.validatePropertyAccess(id_propriedade, user);
     const pagination = this.getPagination(paginationDto);
     const anoAtual = new Date().getFullYear();
-    const dashboardData = await this.dashboardService.getLactacaoMetricas(id_propriedade, anoAtual);
+    const dashboardData = await this.dashboardService.getLactacaoMetricas(id_propriedade, anoAtual, user.sub ?? '');
 
     return this.buildDashboardResponse(this.toRecord(dashboardData), pagination, `dashboard-lactacao-${id_propriedade}-${anoAtual}`);
   }

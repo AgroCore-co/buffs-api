@@ -1,3 +1,4 @@
+import { AnaliseProducaoModule } from '../producao/analise-producao/analise-producao.module';
 import { Module } from '@nestjs/common';
 import { DashboardController } from './dashboard.controller';
 import { DashboardService } from './dashboard.service';
@@ -9,7 +10,7 @@ import { CoreModule } from '../../core/core.module';
 import { DashboardPropertyAccessGuard } from './dashboard-property-access.guard';
 
 @Module({
-  imports: [DatabaseModule, AuthModule, LoggerModule, CoreModule],
+  imports: [AnaliseProducaoModule, DatabaseModule, AuthModule, LoggerModule, CoreModule],
   controllers: [DashboardController],
   providers: [DashboardService, DashboardRepositoryDrizzle, DashboardPropertyAccessGuard],
   exports: [DashboardService],

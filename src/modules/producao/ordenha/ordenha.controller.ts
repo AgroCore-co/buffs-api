@@ -169,15 +169,8 @@ export class OrdenhaController {
   @ApiOperation({
     summary: '📋 Listar búfalas disponíveis para ordenha',
     description: `
-**Retorna:** Todas as búfalas com ciclo de lactação ATIVO, incluindo classificação de produção.
-
-**Classificação baseada na média do rebanho:**
-- **Ótima**: produção >= 120% da média
-- **Boa**: produção >= média
-- **Mediana**: produção >= 80% da média  
-- **Ruim**: produção < 80% da média
-
-**Use antes de:** Registrar uma nova ordenha para ver quais búfalas podem ser ordenhadas.
+Lista búfalas com ciclo de lactação ativo e o nível de produção do ciclo. Os níveis são Ótima, Boa, Mediana e Fraca.
+A classificação pode ser nula quando o ciclo ainda não tem nível ou a análise está indisponível.
     `,
   })
   @ApiParam({ name: 'id_propriedade', description: 'ID da propriedade', type: 'string' })

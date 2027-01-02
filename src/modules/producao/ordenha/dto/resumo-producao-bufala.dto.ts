@@ -1,3 +1,4 @@
+import { NIVEIS_PRODUCAO, NivelProducao, ReferenciaExternaDto } from '../../analise-producao/niveis-producao.dto';
 import { ApiProperty } from '@nestjs/swagger';
 
 /**
@@ -45,6 +46,12 @@ import { ApiProperty } from '@nestjs/swagger';
  * }
  */
 export class ResumoProducaoBufalaDto {
+  @ApiProperty({ enum: [...NIVEIS_PRODUCAO], nullable: true })
+  nivel_ciclo_atual: NivelProducao | null;
+
+  @ApiProperty({ type: ReferenciaExternaDto, nullable: true })
+  referencia_externa: ReferenciaExternaDto | null;
+
   /**
    * Informações básicas de identificação da búfala.
    * Sempre retornado, independente do status reprodutivo ou lactação.

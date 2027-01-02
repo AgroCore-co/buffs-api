@@ -1,4 +1,6 @@
-import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import { AnaliseProducaoService } from '../producao/analise-producao/analise-producao.service';
+import { NIVEIS_PRODUCAO, NivelProducao } from '../producao/analise-producao/niveis-producao.dto';
+import { HttpException, Injectable, InternalServerErrorException } from '@nestjs/common';
 import { LoggerService } from '../../core/logger/logger.service';
 import {
   DashboardStatsDto,
@@ -16,6 +18,7 @@ export class DashboardService {
   constructor(
     private readonly dashboardRepository: DashboardRepositoryDrizzle,
     private readonly logger: LoggerService,
+    private readonly analise: AnaliseProducaoService,
   ) {}
 
   /**
@@ -71,10 +74,12 @@ export class DashboardService {
   /**
    * Retorna métricas de lactação por ciclo de uma propriedade em um ano específico
    */
-  async getLactacaoMetricas(id_propriedade: string, ano: number): Promise<DashboardLactacaoDto> {
+  async getLactacaoMetricas(id_propriedade: string, ano: number, usuario: string): Promise<DashboardLactacaoDto> {
     try {
       // Busca ciclos de lactação da propriedade com dados relacionados, já agregados e filtrados no banco
       const ciclosFiltered = await this.dashboardRepository.buscarCiclosLactacaoCompletos(id_propriedade, ano);
+
+      const niveis = ciclosFiltered.length ? await this.analise.niveis(id_propriedade, usuario) : null;
 
       // Agrupar ciclos por búfala para calcular número do parto
       const ciclosPorBufala = new Map<string, any[]>();
@@ -109,7 +114,7 @@ export class DashboardService {
             dias_em_lactacao: diasLactacao,
             media_lactacao: Math.round(mediaLactacao * 1000) / 1000,
             lactacao_total: Math.round(lactacaoTotal * 1000) / 1000,
-            classificacao: '',
+            classificacao: niveis?.ciclo(ciclo.idCicloLactacao, ciclo.idBufala)?.nivel ?? null,
           });
         });
       });
@@ -118,31 +123,17 @@ export class DashboardService {
       const mediaRebanho =
         ciclosProcessados.length > 0 ? ciclosProcessados.reduce((sum, c) => sum + c.lactacao_total, 0) / ciclosProcessados.length : 0;
 
-      // Classificar e ordenar
-      const ciclosClassificados = ciclosProcessados
-        .map((ciclo: any) => ({
-          ...ciclo,
-          classificacao:
-            ciclo.lactacao_total >= mediaRebanho * 1.2
-              ? 'Ótima'
-              : ciclo.lactacao_total >= mediaRebanho
-                ? 'Boa'
-                : ciclo.lactacao_total >= mediaRebanho * 0.8
-                  ? 'Mediana'
-                  : 'Ruim',
-        }))
-        .sort((a, b) => {
-          const classOrder = { Ótima: 1, Boa: 2, Mediana: 3, Ruim: 4 };
-          const classCompare = classOrder[a.classificacao as keyof typeof classOrder] - classOrder[b.classificacao as keyof typeof classOrder];
-          return classCompare !== 0 ? classCompare : b.lactacao_total - a.lactacao_total;
-        });
+      const ordem = (nivel: NivelProducao | null) => nivel === null ? NIVEIS_PRODUCAO.length : NIVEIS_PRODUCAO.indexOf(nivel);
+      ciclosProcessados.sort((a, b) => ordem(a.classificacao) - ordem(b.classificacao) ||
+        b.lactacao_total - a.lactacao_total || a.id_ciclo_lactacao.localeCompare(b.id_ciclo_lactacao));
 
       return {
         ano,
         media_rebanho_ano: Math.round(mediaRebanho * 1000) / 1000,
-        ciclos: ciclosClassificados,
+        ciclos: ciclosProcessados,
       };
     } catch (error) {
+      if (error instanceof HttpException) throw error;
       this.logger.logError(error, { module: 'Dashboard', method: 'getLactacaoMetricas', id_propriedade, ano });
       throw new InternalServerErrorException(`Erro inesperado ao gerar métricas de lactação: ${error.message}`);
     }

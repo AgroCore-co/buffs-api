@@ -1,3 +1,4 @@
+import { NIVEIS_PRODUCAO, NivelProducao } from '../../producao/analise-producao/niveis-producao.dto';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class CicloLactacaoMetricaDto {
@@ -31,9 +32,10 @@ export class CicloLactacaoMetricaDto {
   @ApiProperty({
     description: 'Classificação do ciclo',
     example: 'Ótima',
-    enum: ['Ótima', 'Boa', 'Mediana', 'Ruim'],
+    enum: [...NIVEIS_PRODUCAO],
+    nullable: true,
   })
-  classificacao: string;
+  classificacao: NivelProducao | null;
 }
 
 export class DashboardLactacaoDto {

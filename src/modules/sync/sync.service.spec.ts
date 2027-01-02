@@ -38,7 +38,7 @@ describe('SyncService', () => {
   let syncMaterialGeneticoRepository: jest.Mocked<SyncMaterialGeneticoRepository>;
   let syncMedicacoesRepository: jest.Mocked<SyncMedicacoesRepository>;
 
-  const user = { email: 'sync@example.com' };
+  const user = { email: 'sync@example.com', sub: 'conta-sync' };
   const idPropriedade = 'f47ac10b-58cc-4372-a567-0e02b2c3d479';
 
   beforeEach(() => {
@@ -268,6 +268,6 @@ describe('SyncService', () => {
 
     await service.syncDashboardLactacao(idPropriedade, user, { page: 1, limit: 200 });
 
-    expect(dashboardService.getLactacaoMetricas).toHaveBeenCalledWith(idPropriedade, 2026);
+    expect(dashboardService.getLactacaoMetricas).toHaveBeenCalledWith(idPropriedade, 2026, user.sub);
   });
 });
