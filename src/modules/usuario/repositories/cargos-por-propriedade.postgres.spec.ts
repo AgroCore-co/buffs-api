@@ -717,6 +717,98 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     }
   }, 20000);
 
+  it('compartilha os candidatos entre rotas e recusa familiares de fora da propriedade na simulação', async () => {
+    const segredo = 'segredo-local-de-touros';
+    const [femea, livre, pai, irmao, inativo, excluido, fazendaVizinha, outraOrg] = Array.from({ length: 8 }, () => randomUUID());
+    const candidatos = [femea, livre, pai, irmao, inativo, excluido, fazendaVizinha, outraOrg];
+    const macho = (idBufalo: string, consanguinidadeProle = 0, paisConhecidos = 0) => ({
+      idBufalo, consanguinidadeProle, paisConhecidos, riscoConsanguinidade: consanguinidadeProle > 6.25 ? 'Crítico' : 'Baixo',
+    });
+    const ia = {
+      get: jest.fn((_url: string, opcoes) => of({ data: {
+        femeaId: femea, limiteConsanguinidade: opcoes.params.max_consanguinidade, paisConhecidosFemea: 2,
+        machosCompativeis: [macho(livre), macho(livre), macho(fazendaVizinha), macho(outraOrg), macho(inativo), macho(excluido), macho(femea)],
+        machosEvitar: [
+          { ...macho(pai, 25, 1), parentesco: 'pai-filha' },
+          { ...macho(irmao, 12.5, 2), parentesco: 'meio-irmãos' },
+          { ...macho(fazendaVizinha, 25), parentesco: 'pai-filha' },
+          { ...macho(outraOrg, 25), parentesco: 'pai-filha' },
+        ],
+      } })),
+      post: jest.fn(),
+    };
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({
+        DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_INTERNAL_KEY: 'chave-local',
+      }))
+      .overrideProvider(HttpService).useValue(ia)
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));
+    try {
+      for (const id of candidatos) {
+        const propriedade = id === fazendaVizinha ? fazendaRollback : id === outraOrg ? fazendaB : fazendaA;
+        await pool.query(`INSERT INTO bufalo (id_bufalo,id_propriedade,nome,sexo,status,deleted_at)
+          VALUES ($1,$2,$3,$4,$5,$6)`, [id, propriedade, id === livre ? 'Touro disponível' : 'Animal da simulação',
+          id === femea ? 'F' : 'M', id !== inativo, id === excluido ? new Date() : null]);
+      }
+
+      await app.init();
+      const api = request(app.getHttpServer());
+      const bearer = 'Bearer ' + sign({ sub: 'auth-dono-a', session_id: randomUUID() }, segredo);
+      const listar = (rota: string, maxConsanguinidade: number, org = orgA) => api.get(rota + '/machos-compativeis/' + femea)
+        .query({ maxConsanguinidade }).set('Authorization', bearer).set('X-Organizacao-Id', org);
+      const simular = (idMacho: string) => api.post('/reproducao/simulacao').send({ idMacho, idFemea: femea })
+        .set('Authorization', bearer).set('X-Organizacao-Id', orgA);
+      const genealogiaRota = '/reproducao/genealogia';
+      const simulacaoRota = '/reproducao/simulacao';
+      const primeira = await listar(genealogiaRota, 4).expect(200);
+      const segunda = await listar(simulacaoRota, 4).expect(200);
+      expect(primeira.body).toEqual(segunda.body);
+      expect(primeira.body).toEqual({
+        femeaId: femea, limiteConsanguinidade: 4, paisConhecidosFemea: 2, totalEncontrados: 1,
+        machosCompativeis: [{ idBufalo: livre, nome: 'Touro disponível', paisConhecidos: 0,
+          riscoGenetico: 'BAIXO', consanguinidadeEstimada: 0, scoreCompatibilidade: 100 }],
+        machosEvitar: [
+          { idBufalo: pai, nome: 'Animal da simulação', paisConhecidos: 1,
+            riscoGenetico: 'CRÍTICO', consanguinidadeEstimada: 25, parentesco: 'pai-filha' },
+          { idBufalo: irmao, nome: 'Animal da simulação', paisConhecidos: 2,
+            riscoGenetico: 'CRÍTICO', consanguinidadeEstimada: 12.5, parentesco: 'meio-irmãos' },
+        ],
+      });
+      await listar(simulacaoRota, 4, orgB).expect(404);
+      await listar(genealogiaRota, -1).expect(400);
+      await listar(simulacaoRota, 101).expect(400);
+      expect(ia.get).toHaveBeenCalledTimes(2);
+
+      await simular(fazendaVizinha).expect(400);
+      await simular(outraOrg).expect(404);
+      await simular(excluido).expect(404);
+      expect(ia.post).not.toHaveBeenCalled();
+
+      const resposta = { machoId: livre, femeaId: femea,
+        potencialCria: { grupos: [{ animais: [{ id: femea }, { id: null, nome: null }], ciclos: 2 }] },
+        producaoFamilia: { mae: { animais: [], totalCiclo: 1250 }, filhasTouro: null, fazenda: null },
+      };
+      ia.post.mockReturnValueOnce(of({ data: resposta }));
+      await simular(livre).expect(201).expect(({ body }) => expect(body).toEqual(resposta));
+      const [, corpo, opcoes] = ia.post.mock.calls[0];
+      expect(corpo).toEqual({ idMacho: livre, idFemea: femea });
+      expect(opcoes.params).toBeUndefined();
+      expect(opcoes.headers).toMatchObject({ 'x-organizacao-id': orgA, 'x-propriedade-id': fazendaA });
+      for (const externo of [fazendaVizinha, outraOrg, excluido]) {
+        ia.post.mockReturnValueOnce(of({ data: {
+          ...resposta, producaoFamilia: { ...resposta.producaoFamilia, filhasTouro: { animais: [{ id: externo }], totalCiclo: 9999 } },
+        } }));
+        await simular(livre).expect(502).expect(({ body }) => expect(JSON.stringify(body)).not.toContain(externo));
+      }
+    } finally {
+      await app.close();
+      await pool.query('DELETE FROM bufalo WHERE id_bufalo = ANY($1::uuid[])', [candidatos]);
+    }
+  });
+
   it('integra previsão e níveis nas rotas de produção com RLS e volta a exibir níveis após indisponibilidade', async () => {
     const segredo = 'segredo-local-de-previsao';
     const [femea, macho, ativo, encerrado, semNivel] = Array.from({ length: 5 }, () => randomUUID());

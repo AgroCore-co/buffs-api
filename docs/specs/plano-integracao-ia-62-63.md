@@ -70,3 +70,9 @@ A primeira emissão abre uma janela de 360 horas por propriedade e animal, inclu
 A rota `GET /producao/previsao-ciclo/:id_bufala` consulta a IA depois de verificar a búfala no escopo da API. A API confere o animal e o ciclo retornados e mantém campos adicionais no JSON. A rota retorna 404 para animais ausentes ou ocultos pelo RLS, 422 para machos visíveis e repassa recusas 403 da IA. Indisponibilidade retorna 503.
 
 Ordenha, resumo e métricas de lactação consultam os níveis uma vez por requisição e combinam o resultado pelo ID do ciclo e da búfala. A referência externa do resumo pertence à búfala consultada e a um ciclo encerrado visível no banco. O dashboard e sua sincronização ordenam os níveis de Ótima a Fraca e exibem primeiro os ciclos classificados. Com a IA indisponível, as consultas operacionais conservam os totais e apresentam campos de nível nulos. A API limita a consulta a oito segundos e busca os níveis novamente na chamada seguinte.
+
+## Implementação local do bloco 4
+
+As rotas de genealogia e simulação compartilham a autorização e a consulta de machos por fêmea. A API consulta os nomes das duas listas de uma vez e só inclui machos ativos da propriedade. A resposta inclui `paisConhecidosFemea`, `paisConhecidos` e `machosEvitar` com parentesco. Zero pais conhecidos significa genealogia incompleta. Quando um candidato aparece nas duas listas, prevalece a indicação de evitar.
+
+A simulação usa a propriedade comum dos animais e deixa de enviar `incluir_predicao_femea`. Os dados familiares continuam sendo calculados pela IA a partir dos dados daquela propriedade. Antes de devolver o resultado, a API confere os identificadores dos animais nos grupos e na produção familiar. Uma referência fora do escopo invalida a resposta inteira, pois as médias também poderiam incluir o registro indevido.

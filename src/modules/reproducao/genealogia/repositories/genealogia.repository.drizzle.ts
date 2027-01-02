@@ -57,7 +57,7 @@ export class GenealogiaRepositoryDrizzle {
    */
   async getBufaloPropriedadeId(idBufalo: string): Promise<string | null> {
     const result = await this.databaseService.db.query.bufalo.findFirst({
-      where: eq(bufalo.idBufalo, idBufalo),
+      where: and(eq(bufalo.idBufalo, idBufalo), isNull(bufalo.deletedAt)),
       columns: {
         idPropriedade: true,
       },
@@ -83,12 +83,13 @@ export class GenealogiaRepositoryDrizzle {
   /**
    * Busca nome e ID de múltiplos búfalos em uma única query (batch lookup)
    */
-  async findBufalosByIds(ids: string[], propriedade: string, apenasMachosAtivos = false): Promise<Map<string, string>> {
+  async findBufalosByIds(ids: string[], propriedade: string, escopo: 'historico' | 'visiveis' | 'machos-ativos' = 'historico'): Promise<Map<string, string>> {
     if (ids.length === 0) return new Map();
 
     const results = await this.databaseService.db.query.bufalo.findMany({
       where: and(inArray(bufalo.idBufalo, ids), eq(bufalo.idPropriedade, propriedade),
-        apenasMachosAtivos ? and(eq(bufalo.sexo, 'M'), eq(bufalo.status, true), isNull(bufalo.deletedAt)) : undefined),
+        escopo !== 'historico' ? isNull(bufalo.deletedAt) : undefined,
+        escopo === 'machos-ativos' ? and(eq(bufalo.sexo, 'M'), eq(bufalo.status, true)) : undefined),
       columns: {
         idBufalo: true,
         nome: true,

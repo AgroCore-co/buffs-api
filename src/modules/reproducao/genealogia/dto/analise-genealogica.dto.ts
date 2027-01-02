@@ -74,7 +74,7 @@ export class AnaliseGenealogicaDto {
 /**
  * Informações de macho compatível para acasalamento
  */
-export class MachoCompativelDto {
+export class MachoAvaliadoDto {
   @ApiProperty({ example: '987e6543-e21b-43d2-b789-123456789abc', description: 'ID do macho' })
   idBufalo: string;
 
@@ -84,9 +84,19 @@ export class MachoCompativelDto {
   @ApiProperty({ example: 1.5625, description: 'Consanguinidade estimada da cria em %' })
   consanguinidadeEstimada: number;
 
-  @ApiProperty({ example: 'BAIXO', enum: ['BAIXO', 'MODERADO', 'ALTO', 'CRÍTICO'], description: 'Risco genético da cria' })
+  @ApiProperty({ example: 'BAIXO', enum: ['BAIXO', 'MODERADO', 'ALTO', 'EXTREMO', 'CRÍTICO'], description: 'Risco genético da cria' })
   riscoGenetico: string;
 
+  @ApiProperty({ example: 0, minimum: 0, maximum: 2, description: 'Pais conhecidos. Zero indica genealogia incompleta.' })
+  paisConhecidos: number;
+}
+
+export class MachoEvitarDto extends MachoAvaliadoDto {
+  @ApiProperty({ example: 'pai-filha', description: 'Parentesco do touro com a fêmea' })
+  parentesco: string;
+}
+
+export class MachoCompativelDto extends MachoAvaliadoDto {
   @ApiProperty({ example: 85.5, description: 'Score de compatibilidade (0-100)' })
   scoreCompatibilidade: number;
 }
@@ -100,6 +110,12 @@ export class MachosCompativeisDto {
 
   @ApiProperty({ type: [MachoCompativelDto], description: 'Lista de machos compatíveis' })
   machosCompativeis: MachoCompativelDto[];
+
+  @ApiProperty({ type: [MachoEvitarDto], description: 'Machos acima do limite de consanguinidade' })
+  machosEvitar: MachoEvitarDto[];
+
+  @ApiProperty({ example: 2, minimum: 0, maximum: 2, description: 'Pais conhecidos da fêmea' })
+  paisConhecidosFemea: number;
 
   @ApiProperty({ example: 12, description: 'Total de machos encontrados' })
   totalEncontrados: number;

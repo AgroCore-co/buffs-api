@@ -54,7 +54,7 @@ export class GenealogiaController {
 
   @ApiOperation({
     summary: 'Encontrar machos compatíveis para acasalamento',
-    description: 'Lista machos compatíveis baseados no limite de consanguinidade aceitável',
+    description: 'Lista machos compatíveis e machos a evitar pelo limite de consanguinidade escolhido',
   })
   @ApiParam({ name: 'femeaId', description: 'ID da fêmea', type: 'string' })
   @ApiQuery({
@@ -66,16 +66,14 @@ export class GenealogiaController {
   })
   @ApiResponse({ status: 200, description: 'Machos compatíveis encontrados.', type: MachosCompativeisDto })
   @ApiResponse({ status: 404, description: 'Fêmea não encontrada.' })
-  @ApiResponse({ status: 400, description: 'Búfalo informado não é uma fêmea.' })
+  @ApiResponse({ status: 400, description: 'Limite de consanguinidade inválido.' })
+  @ApiResponse({ status: 422, description: 'O animal informado precisa ser uma fêmea.' })
   @ApiResponse({ status: 503, description: 'Serviço de IA temporariamente indisponível.' })
   async encontrarMachosCompativeis(
     @Param('femeaId', ParseUUIDPipe) femeaId: string,
     @User() user: any,
     @Query('maxConsanguinidade', new ParseFloatPipe({ optional: true })) maxConsanguinidade?: number,
   ): Promise<MachosCompativeisDto> {
-    // Verifica acesso antes de chamar a IA
-    const propriedade = await this.genealogiaService.propriedadeAutorizada(femeaId, user);
-
-    return this.genealogiaIAService.encontrarMachosCompativeis(femeaId, maxConsanguinidade ?? 6.25, user.sub, propriedade);
+    return this.genealogiaIAService.encontrarMachosCompativeis(femeaId, maxConsanguinidade, user);
   }
 }

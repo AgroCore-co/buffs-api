@@ -1,8 +1,38 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
+import { isUUID } from 'class-validator';
 import { IaClient } from '../../../core/ia/ia-client';
-import { AnaliseGenealogicaDto, MachosCompativeisDto, MachoCompativelDto } from './dto';
+import { AnaliseGenealogicaDto, MachosCompativeisDto, MachoAvaliadoDto } from './dto';
 import { GenealogiaRepositoryDrizzle } from './repositories';
-import { LoggerService } from '../../../core/logger/logger.service';
+import { GenealogiaService } from './genealogia.service';
+
+interface MachoIa {
+  idBufalo: string;
+  consanguinidadeProle: number;
+  riscoConsanguinidade: string;
+  paisConhecidos: number;
+}
+
+interface MachosIa {
+  machosCompativeis: MachoIa[];
+  machosEvitar: (MachoIa & { parentesco: string })[];
+  paisConhecidosFemea: number;
+}
+
+const riscos = ['BAIXO', 'MODERADO', 'ALTO', 'EXTREMO', 'CRÍTICO'];
+const paisValidos = (valor: unknown) => valor === 0 || valor === 1 || valor === 2;
+
+function machoValido(valor: unknown): valor is MachoIa {
+  if (!valor || typeof valor !== 'object') return false;
+  const dados = valor as Partial<MachoIa>;
+  return isUUID(dados.idBufalo) && typeof dados.consanguinidadeProle === 'number' &&
+    Number.isFinite(dados.consanguinidadeProle) && dados.consanguinidadeProle >= 0 && dados.consanguinidadeProle <= 100 &&
+    typeof dados.riscoConsanguinidade === 'string' && riscos.includes(dados.riscoConsanguinidade.toUpperCase()) &&
+    paisValidos(dados.paisConhecidos);
+}
+
+function machoEvitarValido(valor: unknown): boolean {
+  return machoValido(valor) && 'parentesco' in valor && typeof valor.parentesco === 'string' && !!valor.parentesco.trim();
+}
 
 /**
  * Service responsável pela integração com a IA para análises genealógicas.
@@ -14,11 +44,9 @@ import { LoggerService } from '../../../core/logger/logger.service';
  */
 @Injectable()
 export class GenealogiaIAService {
-  private readonly module = 'GenealogiaIAService';
-
   constructor(
     private readonly ia: IaClient,
-    private readonly logger: LoggerService,
+    private readonly genealogia: GenealogiaService,
     private readonly genealogiaRepo: GenealogiaRepositoryDrizzle,
   ) {}
 
@@ -30,7 +58,8 @@ export class GenealogiaIAService {
    * @param userId ID do usuário (para autenticação na IA)
    * @returns Análise genealógica completa
    */
-  async analisarGenealogiaCompleta(idBufalo: string, userId: string, propriedade: string): Promise<AnaliseGenealogicaDto> {
+  async analisarGenealogiaCompleta(id: string, userId: string, propriedade: string): Promise<AnaliseGenealogicaDto> {
+    const idBufalo = id.toLowerCase();
     const dados = await this.ia.consultar<AnaliseGenealogicaDto>({
       rota: '/analise-genealogica', usuario: userId, propriedade, corpo: { idBufalo },
       validar: dados => dados.idBufalo === idBufalo,
@@ -40,7 +69,7 @@ export class GenealogiaIAService {
       ...Object.values(dados.ancestrais ?? {}).flat(),
       ...Object.values(dados.descendentes ?? {}).flat(),
       dados.pais?.paiId, dados.pais?.maeId,
-    ].filter((id): id is string => Boolean(id));
+    ].filter((id): id is string => typeof id === 'string' && isUUID(id));
     const noEscopo = await this.genealogiaRepo.findBufalosByIds(ids, propriedade);
     const filtrarGeracoes = (geracoes: Record<string, string[]> = {}) => Object.fromEntries(
       Object.entries(geracoes).map(([geracao, animais]) => [geracao, animais.filter(id => noEscopo.has(id))])
@@ -69,45 +98,45 @@ export class GenealogiaIAService {
     };
   }
 
-  /**
-   * Encontra machos compatíveis para acasalamento com uma fêmea,
-   * baseado no limite de consanguinidade aceitável.
-   *
-   * @param femeaId ID da fêmea
-   * @param maxConsanguinidade Consanguinidade máxima aceitável em % (padrão: 6.25%)
-   * @param userId ID do usuário (para autenticação na IA)
-   * @returns Lista de machos compatíveis
-   */
-  async encontrarMachosCompativeis(femeaId: string, maxConsanguinidade: number, userId: string, propriedade: string): Promise<MachosCompativeisDto> {
-    const iaData = await this.ia.consultar<MachosCompativeisDto>({
-      rota: `/machos-compativeis/${encodeURIComponent(femeaId)}`, usuario: userId, propriedade,
+  async encontrarMachosCompativeis(id: string, limite: number | undefined, user: { sub: string }): Promise<MachosCompativeisDto> {
+    const femeaId = id.toLowerCase();
+    const maxConsanguinidade = limite ?? 6.25;
+    if (!Number.isFinite(maxConsanguinidade) || maxConsanguinidade < 0 || maxConsanguinidade > 100) {
+      throw new BadRequestException('A consanguinidade máxima deve estar entre 0 e 100.');
+    }
+    const propriedade = await this.genealogia.propriedadeAutorizada(femeaId, user);
+    const dados = await this.ia.consultar<MachosIa>({
+      rota: `/machos-compativeis/${encodeURIComponent(femeaId)}`, usuario: user.sub, propriedade,
       params: { max_consanguinidade: maxConsanguinidade },
-      validar: dados => dados.femeaId === femeaId && Array.isArray(dados.machosCompativeis),
+      validar: dados => dados.femeaId === femeaId && dados.limiteConsanguinidade === maxConsanguinidade &&
+        paisValidos(dados.paisConhecidosFemea) &&
+        Array.isArray(dados.machosCompativeis) && dados.machosCompativeis.every(machoValido) &&
+        Array.isArray(dados.machosEvitar) && dados.machosEvitar.every(machoEvitarValido),
     });
 
-    // Enriquecer: buscar nomes no banco em uma única query
-    const ids = (iaData.machosCompativeis ?? []).map((m: any) => m.idBufalo).filter(Boolean);
-    const nomesMap = await this.genealogiaRepo.findBufalosByIds(ids, propriedade, true);
-
-    const machosEnriquecidos: MachoCompativelDto[] = (iaData.machosCompativeis ?? []).filter(m => nomesMap.has(m.idBufalo)).map((m: any) => ({
-      idBufalo: m.idBufalo,
-      nome: nomesMap.get(m.idBufalo) ?? 'Sem nome',
-      consanguinidadeEstimada: m.consanguinidadeProle,
-      riscoGenetico: (m.riscoConsanguinidade as string).toUpperCase(),
-      scoreCompatibilidade: Math.max(0, Math.round((100 - m.consanguinidadeProle * 10) * 100) / 100),
+    const ids = [...new Set([...dados.machosCompativeis, ...dados.machosEvitar].map(macho => macho.idBufalo.toLowerCase()))];
+    const nomes = await this.genealogiaRepo.findBufalosByIds(ids, propriedade, 'machos-ativos');
+    const usados = new Set<string>();
+    const locais = <T extends MachoIa>(lista: T[]) => lista.filter(macho => {
+      const id = macho.idBufalo.toLowerCase();
+      if (!nomes.has(id) || usados.has(id)) return false;
+      usados.add(id);
+      return true;
+    });
+    const mapear = (macho: MachoIa): MachoAvaliadoDto => ({
+      idBufalo: macho.idBufalo.toLowerCase(),
+      nome: nomes.get(macho.idBufalo.toLowerCase()) ?? 'Sem nome',
+      consanguinidadeEstimada: macho.consanguinidadeProle,
+      riscoGenetico: macho.riscoConsanguinidade.toUpperCase(),
+      paisConhecidos: macho.paisConhecidos,
+    });
+    const machosEvitar = locais(dados.machosEvitar).map(macho => ({ ...mapear(macho), parentesco: macho.parentesco }));
+    const machosCompativeis = locais(dados.machosCompativeis).map(macho => ({
+      ...mapear(macho),
+      scoreCompatibilidade: Math.max(0, Math.round((100 - macho.consanguinidadeProle * 10) * 100) / 100),
     }));
 
-    this.logger.log(`Encontrados ${machosEnriquecidos.length} machos compatíveis para fêmea ${femeaId}`, {
-      module: this.module,
-      method: 'encontrarMachosCompativeis',
-      femeaId,
-    });
-
-    return {
-      femeaId,
-      machosCompativeis: machosEnriquecidos,
-      totalEncontrados: machosEnriquecidos.length,
-      limiteConsanguinidade: iaData.limiteConsanguinidade,
-    };
+    return { femeaId, machosCompativeis, machosEvitar, paisConhecidosFemea: dados.paisConhecidosFemea,
+      totalEncontrados: machosCompativeis.length, limiteConsanguinidade: maxConsanguinidade };
   }
 }

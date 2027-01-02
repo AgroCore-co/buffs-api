@@ -1,3 +1,4 @@
+import { MachosCompativeisDto } from '../genealogia/dto';
 import { Controller, Post, Body, UseGuards, Get, Param, Query, ParseUUIDPipe } from '@nestjs/common';
 import { SimulacaoService } from './simulacao.service';
 import { SimularAcasalamentoDto, EncontrarMachosCompativeisQueryDto } from './dto';
@@ -14,8 +15,10 @@ export class SimulacaoController {
 
   @Post()
   @ApiOperation({ summary: 'Simula um acasalamento e prevê o potencial genético da prole' })
-  @ApiResponse({ status: 200, description: 'Predição retornada com sucesso (atualmente com dados simulados).' })
-  @ApiResponse({ status: 404, description: 'Macho ou fêmea não encontrado ou não pertence a este usuário.' })
+  @ApiResponse({ status: 201, description: 'Simulação retornada com sucesso.' })
+  @ApiResponse({ status: 400, description: 'Os animais precisam pertencer à mesma propriedade.' })
+  @ApiResponse({ status: 404, description: 'Macho ou fêmea indisponível na organização selecionada.' })
+  @ApiResponse({ status: 502, description: 'A resposta da IA contém dados inválidos ou fora do escopo autorizado.' })
   preverPotencial(@Body() simularAcasalamentoDto: SimularAcasalamentoDto, @User() user: any) {
     return this.simulacaoService.preverPotencial(simularAcasalamentoDto, user);
   }
@@ -35,31 +38,9 @@ export class SimulacaoController {
     required: false,
     type: 'number',
   })
-  @ApiResponse({
-    status: 200,
-    description: 'Lista de machos compatíveis retornada com sucesso.',
-    schema: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          id_bufalo: {
-            type: 'string',
-            description: 'ID do búfalo macho compatível (UUID)',
-            example: 'a1b056f4-a2a8-4e4f-96c1-3d4cc0a7770d',
-          },
-          consanguinidade_macho: {
-            type: 'number',
-            description: 'Nível de consanguinidade em %',
-            example: 3.25,
-          },
-        },
-        required: ['id_bufalo', 'consanguinidade_macho'],
-      },
-    },
-  })
+  @ApiResponse({ status: 200, description: 'Machos compatíveis e machos a evitar.', type: MachosCompativeisDto })
   @ApiResponse({ status: 404, description: 'Fêmea não encontrada ou não pertence a este usuário.' })
-  @ApiResponse({ status: 400, description: 'ID fornecido não é de uma fêmea.' })
+  @ApiResponse({ status: 400, description: 'Limite de consanguinidade inválido.' })
   @ApiResponse({ status: 422, description: 'Consanguinidade ou parâmetros de negócio inválidos para a IA.' })
   @ApiResponse({ status: 503, description: 'Serviço de IA indisponível.' })
   encontrarMachosCompativeis(

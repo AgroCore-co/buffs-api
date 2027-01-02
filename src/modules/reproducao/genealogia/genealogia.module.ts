@@ -14,6 +14,6 @@ import { UsuarioModule } from '../../usuario/usuario.module';
   imports: [AuthModule, LoggerModule, DatabaseModule, CacheModule.register(), UsuarioModule, IaClientModule],
   controllers: [GenealogiaController],
   providers: [GenealogiaService, GenealogiaIAService, GenealogiaRepositoryDrizzle],
-  exports: [GenealogiaService, GenealogiaIAService],
+  exports: [GenealogiaService, GenealogiaIAService, GenealogiaRepositoryDrizzle],
 })
 export class GenealogiaModule {}
