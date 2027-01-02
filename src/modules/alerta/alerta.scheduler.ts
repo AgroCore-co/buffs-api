@@ -2,7 +2,7 @@ import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { AlertaReproducaoService } from './services/alerta-reproducao.service';
 import { AlertaSanitarioService } from './services/alerta-sanitario.service';
-import { AlertaProducaoService } from './services/alerta-producao.service';
+import { AlertaProducaoService, ExecucaoAgendadaQueda } from './services/alerta-producao.service';
 import { AlertaManejoService } from './services/alerta-manejo.service';
 import { AlertaClinicoService } from './services/alerta-clinico.service';
 import { DatabaseService } from '../../core/database/database.service';
@@ -144,8 +144,9 @@ export class AlertasScheduler implements OnModuleInit {
    */
   @Cron('0 4 * * *')
   async verificarQuedaProducao() {
+    const execucao: ExecucaoAgendadaQueda = { falhasIa: 0 };
     await this.executarJobPorPropriedade('04:00', '🥛 [SCHEDULER] Iniciando verificação de queda de produção...', (idPropriedade) =>
-      this.producaoService.verificarQuedaProducao(idPropriedade),
+      this.producaoService.verificarQuedaProducao(idPropriedade, undefined, execucao),
     );
   }
 

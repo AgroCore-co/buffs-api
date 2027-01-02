@@ -13,6 +13,10 @@ interface NivelCiclo {
   motivoSemNivel: string | null;
 }
 
+// Os níveis enriquecem consultas que podem usar apenas os dados locais.
+const PRAZO_NIVEIS_MS = 2000;
+const PRAZO_PREVISAO_MS = 4000;
+
 const situacoes = ['acima', 'abaixo_total', 'abaixo_media', 'abaixo_dos_dois'];
 const uuid = /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i;
 
@@ -48,7 +52,7 @@ export class AnaliseProducaoService {
     try {
       const dados = await this.ia.consultar<{ ciclos: unknown[]; referenciaExterna: Record<string, unknown> }>({
         rota: `/niveis-producao/${encodeURIComponent(idPropriedade)}`,
-        usuario, propriedade: idPropriedade, timeoutMs: 8000,
+        usuario, propriedade: idPropriedade, timeoutMs: PRAZO_NIVEIS_MS,
         validar: dados => dados.idPropriedade === idPropriedade && Array.isArray(dados.ciclos) && registro(dados.referenciaExterna),
       });
       const duplicados = new Set<string>();
@@ -91,7 +95,7 @@ export class AnaliseProducaoService {
 
     const dados = await this.ia.consultar<Record<string, unknown>>({
       rota: `/previsao-ciclo/${encodeURIComponent(idBufala)}`,
-      usuario, propriedade: animal.idPropriedade, timeoutMs: 8000,
+      usuario, propriedade: animal.idPropriedade, timeoutMs: PRAZO_PREVISAO_MS,
       validar: dados => dados.idBufala === idBufala &&
         ['em_lactacao', 'fora_de_lactacao', 'sem_previsao'].some(situacao => dados.situacao === situacao) &&
         (dados.ciclo === null || (registro(dados.ciclo) && typeof dados.ciclo.idCiclo === 'string' && uuid.test(dados.ciclo.idCiclo))),

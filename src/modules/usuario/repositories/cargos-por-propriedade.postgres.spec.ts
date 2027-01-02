@@ -10,6 +10,7 @@ import { Test } from '@nestjs/testing';
 import * as ExcelJS from 'exceljs';
 import { sign } from 'jsonwebtoken';
 import { prepararIaLocal } from '../../../../test/ia-integracao-local';
+import { comFalhasIa, cronometrar, percentil } from '../../../../test/medir-latencia-ia';
 import request = require('supertest');
 import { AppModule } from '../../../app.module';
 import { DatabaseService } from '../../../core/database/database.service';
@@ -726,6 +727,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     const dia = (dias: number) => new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 10);
     const referencias = Array.from({ length: 12 }, () => randomUUID());
     const ids = [femea, touro, outroMacho, ...referencias];
+    const fazendasBench = Array.from({ length: 3 }, () => randomUUID());
 
     await pool.query(`GRANT USAGE ON SCHEMA "${namespace}" TO service_role;
       GRANT SELECT ON usuario, usuarioorganizacao, usuariopropriedade, propriedade, bufalo, materialgenetico,
@@ -733,10 +735,10 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
 
     const ia = await prepararIaLocal(url!, namespace, pythonIa!);
     let app: Awaited<ReturnType<typeof moduloLocal>> | undefined;
-    async function moduloLocal() {
+    async function moduloLocal(urlIa = ia.urlIa) {
       const modulo = await Test.createTestingModule({ imports: [AppModule] })
         .overrideProvider(ConfigService).useValue(new ConfigService({
-          DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_API_URL: ia.urlIa, IA_INTERNAL_KEY: ia.chave,
+          DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_API_URL: urlIa, IA_INTERNAL_KEY: ia.chave,
         }))
         .overrideProvider(SupabaseService).useValue({})
         .compile();
@@ -817,6 +819,53 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await pool.query("UPDATE alertas SET created_at = now() - interval '16 days' WHERE id_alerta = $1", [alerta.id_alerta]);
       const contagens = await Promise.all([gerar(), gerar()]);
       expect(contagens.sort()).toEqual([0, 1]);
+
+      if (process.env.BUFFS_BENCH_IA === '1') {
+        await ia.iniciar();
+        await ler(previsao).expect(200);
+        await pool.query(`INSERT INTO propriedade (id_propriedade,id_dono,id_organizacao)
+          SELECT id,$2,$3 FROM unnest($1::uuid[]) AS id`, [fazendasBench, donoA, orgA]);
+        await comFalhasIa(ia.urlIa, async controle => {
+          const appBench = await moduloLocal(controle.url);
+          try {
+            await appBench.init();
+            const apiBench = request(appBench.getHttpServer());
+            const rotas = { previsao, femeas, resumo, painel, sync };
+            for (const cenario of ['normal', 'lenta', 'indisponivel'] as const) {
+              controle.cenario(cenario);
+              const amostras = new Map<string, number[]>();
+              const chamadasAntes = controle.chamadas();
+              for (let i = 0; i < 3; i++) {
+                await Promise.all(Object.entries(rotas).map(async ([nome, rota]) => {
+                  const status = cenario !== 'normal' && nome === 'previsao' ? 503 : 200;
+                  const { ms } = await cronometrar(async () => apiBench.get(rota)
+                    .set('Authorization', tokenDono).set('X-Organizacao-Id', orgA).expect(status));
+                  amostras.set(nome, [...(amostras.get(nome) ?? []), ms]);
+                }));
+              }
+              console.info('BENCH IA CONSULTAS', JSON.stringify({ cenario, chamadas: controle.chamadas() - chamadasAntes,
+                rotas: Object.fromEntries([...amostras].map(([nome, valores]) => [nome, {
+                  amostras: valores, p50: percentil(valores, .5), max: Math.max(...valores),
+                }])) }));
+            }
+            const repo = appBench.get(ProducaoRepositoryDrizzle);
+            const local = jest.spyOn(repo, 'buscarProducoesRecentes');
+            const ativas = await appBench.get(DatabaseService).listarPropriedadesParaJobs();
+            for (const cenario of ['normal', 'lenta', 'indisponivel'] as const) {
+              controle.cenario(cenario);
+              const chamadasAntes = controle.chamadas();
+              local.mockClear();
+              const { ms } = await cronometrar(() => appBench.get(AlertasScheduler).verificarQuedaProducao());
+              console.info('BENCH IA JOB', JSON.stringify({ cenario, ms, chamadas: controle.chamadas() - chamadasAntes,
+                calculosLocais: local.mock.calls.length }));
+              if (cenario !== 'normal') expect(new Set(local.mock.calls.map(([id]) => id))).toEqual(
+                new Set(ativas.map(item => item.id)));
+            }
+          } finally {
+            await appBench.close();
+          }
+        });
+      }
     } finally {
       try {
         if (app) await app.close();
@@ -827,9 +876,10 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         await pool.query('DELETE FROM ciclolactacao WHERE id_bufala = ANY($1::uuid[])', [ids]);
         await pool.query('DELETE FROM bufalo WHERE id_bufalo = $1', [femea]);
         await pool.query('DELETE FROM bufalo WHERE id_bufalo = ANY($1::uuid[])', [ids]);
+        await pool.query('DELETE FROM propriedade WHERE id_propriedade = ANY($1::uuid[])', [fazendasBench]);
       }
     }
-  }, 45000);
+  }, process.env.BUFFS_BENCH_IA === '1' ? 150000 : 45000);
 
   it('compartilha os candidatos entre rotas e recusa familiares de fora da propriedade na simulação', async () => {
     const segredo = 'segredo-local-de-touros';
