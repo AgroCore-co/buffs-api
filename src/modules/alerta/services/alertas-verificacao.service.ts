@@ -23,12 +23,12 @@ export class AlertasVerificacaoService {
     private readonly clinicoService: AlertaClinicoService,
   ) {}
 
-  async verificarPorPropriedade(idPropriedade: string, nichos?: string | string[]) {
+  async verificarPorPropriedade(idPropriedade: string, nichos?: string | string[], usuario?: string) {
     const nichosArray = this.normalizarNichos(nichos);
 
     const resultados = await Promise.allSettled(
       nichosArray.map(async (nicho) => {
-        const resultado = await this.executarNicho(nicho, idPropriedade);
+        const resultado = await this.executarNicho(nicho, idPropriedade, usuario);
         return { nicho, ...resultado };
       }),
     );
@@ -93,7 +93,7 @@ export class AlertasVerificacaoService {
     return valoresNormalizados as NichoAlerta[];
   }
 
-  private async executarNicho(nicho: NichoAlerta, idPropriedade: string): Promise<VerificacaoResultado> {
+  private async executarNicho(nicho: NichoAlerta, idPropriedade: string, usuario?: string): Promise<VerificacaoResultado> {
     switch (nicho) {
       case NichoAlerta.SANITARIO: {
         const [tratamentos, vacinacoes] = await Promise.all([
@@ -125,7 +125,7 @@ export class AlertasVerificacaoService {
       }
 
       case NichoAlerta.PRODUCAO: {
-        const quedaProducao = await this.producaoService.verificarQuedaProducao(idPropriedade);
+        const quedaProducao = await this.producaoService.verificarQuedaProducao(idPropriedade, usuario);
         return {
           total: quedaProducao,
           detalhes: { queda_producao: quedaProducao },

@@ -406,7 +406,7 @@ export class AlertasController {
     @Query('nichos') nichos?: string | string[],
   ) {
     await this.validatePropertyAccess(id_propriedade, user);
-    return this.alertasVerificacaoService.verificarPorPropriedade(id_propriedade, nichos);
+    return this.alertasVerificacaoService.verificarPorPropriedade(id_propriedade, nichos, user.sub);
   }
 
   private async validatePropertyAccess(id_propriedade: string, user: any): Promise<void> {

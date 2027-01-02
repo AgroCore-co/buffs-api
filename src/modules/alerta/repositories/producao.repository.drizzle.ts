@@ -1,8 +1,8 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
-import { eq, and, isNull, gte, desc, inArray } from 'drizzle-orm';
-import { dadoslactacao } from 'src/database/schema';
+import { eq, and, isNull, gte, lt, desc, inArray, sql } from 'drizzle-orm';
+import { ciclolactacao, dadoslactacao } from 'src/database/schema';
 
 import { vinculosDaOrdenhaNaPropriedade } from '../../../core/database/vinculos-propriedade';
 
@@ -21,40 +21,26 @@ export class ProducaoRepositoryDrizzle {
     return error instanceof Error ? error : new Error(String(error));
   }
 
-  /**
-   * Busca produções de leite dos últimos X dias (dadoslactacao).
-   */
-  async buscarProducoesRecentes(diasAtras: number, id_propriedade?: string) {
-    try {
-      const dataLimite = new Date();
-      dataLimite.setDate(dataLimite.getDate() - diasAtras);
-      const dataLimiteStr = dataLimite.toISOString();
+  async titularParaJob(idPropriedade: string): Promise<string | null> {
+    const resultado = await this.databaseService.db.execute<{ auth_id: string | null }>(
+      sql`SELECT buffs_titular_para_job_queda(${idPropriedade}::uuid) AS auth_id`,
+    );
+    return resultado.rows[0]?.auth_id ?? null;
+  }
 
-      const conditions: any[] = [gte(dadoslactacao.dtOrdenha, dataLimiteStr)];
-
-      if (id_propriedade) {
-        conditions.push(eq(dadoslactacao.idPropriedade, id_propriedade));
-      }
-
-      return await this.databaseService.db.query.dadoslactacao.findMany({
-        where: and(...conditions, vinculosDaOrdenhaNaPropriedade(this.databaseService.db), isNull(dadoslactacao.deletedAt)),
-        columns: {
-          idBufala: true,
-          qtOrdenha: true,
-          dtOrdenha: true,
-        },
-        orderBy: [desc(dadoslactacao.dtOrdenha)],
-      });
-    } catch (error) {
-      const normalizedError = this.toError(error);
-      this.logger.logError(normalizedError, {
-        repository: 'ProducaoRepositoryDrizzle',
-        method: 'buscarProducoesRecentes',
-        diasAtras,
-        id_propriedade,
-      });
-      throw new InternalServerErrorException(`Erro ao buscar produções recentes: ${normalizedError.message}`);
-    }
+  async buscarProducoesRecentes(idPropriedade: string, inicio: string, fim: string) {
+    return this.databaseService.db.select({
+      idBufala: dadoslactacao.idBufala, idCiclo: dadoslactacao.idCicloLactacao,
+      qtOrdenha: dadoslactacao.qtOrdenha, dtOrdenha: dadoslactacao.dtOrdenha,
+    }).from(dadoslactacao).innerJoin(ciclolactacao, and(
+      eq(ciclolactacao.idCicloLactacao, dadoslactacao.idCicloLactacao),
+      eq(ciclolactacao.idBufala, dadoslactacao.idBufala), eq(ciclolactacao.idPropriedade, dadoslactacao.idPropriedade),
+      eq(ciclolactacao.status, 'Em Lactação'), isNull(ciclolactacao.deletedAt), isNull(ciclolactacao.dtSecagemReal),
+    )).where(and(
+      eq(dadoslactacao.idPropriedade, idPropriedade), isNull(dadoslactacao.deletedAt),
+      gte(dadoslactacao.dtOrdenha, inicio), lt(dadoslactacao.dtOrdenha, fim),
+      gte(dadoslactacao.dtOrdenha, ciclolactacao.dtParto),
+    ));
   }
 
   /**

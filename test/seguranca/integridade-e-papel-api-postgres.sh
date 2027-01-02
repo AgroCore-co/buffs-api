@@ -67,7 +67,7 @@ CREATE TABLE materialgenetico (id_material uuid PRIMARY KEY, id_propriedade uuid
 CREATE TABLE ciclolactacao (id_ciclo_lactacao uuid PRIMARY KEY, id_propriedade uuid, id_bufala uuid);
 CREATE TABLE alertas (
   id_alerta uuid PRIMARY KEY, id_propriedade uuid, animal_id uuid,
-  prioridade varchar(20) NOT NULL, updated_at timestamptz, data_alerta timestamptz
+  prioridade varchar(20) NOT NULL, created_at timestamptz, updated_at timestamptz, data_alerta timestamptz
 );
 CREATE TABLE coleta (id_coleta uuid PRIMARY KEY, id_propriedade uuid, id_industria uuid);
 CREATE TABLE movlote (id_movimento uuid PRIMARY KEY, id_propriedade uuid, id_grupo uuid, id_lote_atual uuid, id_lote_anterior uuid);
@@ -867,6 +867,7 @@ SQL
 "${psql[@]}" < "$root/drizzle/0026_transferencia-titularidade.sql"
 "${psql[@]}" < "$root/drizzle/0027_restauracao-propriedade.sql"
 "${psql[@]}" < "$root/drizzle/0028_leitura-alertas-por-conta.sql"
+"${psql[@]}" < "$root/drizzle/0029_alertas-queda-producao.sql"
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 

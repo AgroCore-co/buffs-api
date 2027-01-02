@@ -1,3 +1,4 @@
+import { IaClientModule } from '../../core/ia/ia-client.module';
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DatabaseModule } from 'src/core/database/database.module';
@@ -16,7 +17,7 @@ import { AlertaClinicoService } from './services/alerta-clinico.service';
 import { AlertasVerificacaoService } from './services/alertas-verificacao.service';
 
 @Module({
-  imports: [CoreModule, DatabaseModule, ConfigModule],
+  imports: [CoreModule, DatabaseModule, ConfigModule, IaClientModule],
   providers: [
     AlertasService,
     AlertaRepositoryDrizzle,

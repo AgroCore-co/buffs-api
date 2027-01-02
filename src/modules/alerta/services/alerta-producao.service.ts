@@ -1,193 +1,42 @@
-import { Injectable, Logger } from '@nestjs/common';
-import { AlertasService } from '../alerta.service';
+import { Injectable, Logger, ServiceUnavailableException } from '@nestjs/common';
+import { IaClient } from '../../../core/ia/ia-client';
+import { AlertaRepositoryDrizzle } from '../repositories/alerta.repository.drizzle';
 import { ProducaoRepositoryDrizzle } from '../repositories/producao.repository.drizzle';
-import { BufaloRepositoryDrizzle } from '../repositories/bufalo.repository.drizzle';
-import { CreateAlertaDto, NichoAlerta, PrioridadeAlerta } from '../dto/create-alerta.dto';
-import { AlertaConstants, formatarDataBR } from '../utils/alerta.constants';
+import { calcularQuedasLocais, janelaDaQueda, QuedaProducao, quedaValida } from '../utils/queda-producao';
 
-/**
- * Serviço de domínio para alertas de PRODUÇÃO.
- * Contém toda a lógica de negócio para verificação de:
- * - Queda de produção de leite
- *
- * Responsabilidade: Lógica de negócio de alertas de produção.
- */
 @Injectable()
 export class AlertaProducaoService {
   private readonly logger = new Logger(AlertaProducaoService.name);
 
   constructor(
-    private readonly alertasService: AlertasService,
+    private readonly ia: IaClient,
     private readonly producaoRepo: ProducaoRepositoryDrizzle,
-    private readonly bufaloRepo: BufaloRepositoryDrizzle,
+    private readonly alertas: AlertaRepositoryDrizzle,
   ) {}
 
-  /**
-   * Verifica quedas significativas na produção de leite.
-   * Compara média dos últimos 7 dias com média dos 30 dias anteriores.
-   */
-  async verificarQuedaProducao(id_propriedade?: string): Promise<number> {
-    this.logger.log(`Verificando queda de produção${id_propriedade ? ` para propriedade ${id_propriedade}` : ''}...`);
+  async verificarQuedaProducao(idPropriedade: string, usuario?: string): Promise<number> {
+    const janela = janelaDaQueda(new Date());
+    const hoje = new Date(janela.hoje).toISOString();
+    const titular = usuario === undefined ? await this.producaoRepo.titularParaJob(idPropriedade) : null;
+    const identidade = usuario ?? titular;
 
-    try {
-      // Buscar produções dos últimos 37 dias (7 recentes + 30 histórico)
-      const diasTotal = AlertaConstants.DIAS_ANALISE_PRODUCAO_RECENTE + AlertaConstants.DIAS_ANALISE_PRODUCAO_HISTORICO;
-      const producoes = await this.producaoRepo.buscarProducoesRecentes(diasTotal, id_propriedade);
-
-      if (!producoes || producoes.length === 0) {
-        this.logger.log('Nenhuma produção encontrada.');
-        return 0;
+    if (identidade) {
+      let resposta: { quedas: QuedaProducao[] } | undefined;
+      try {
+        resposta = await this.ia.consultar({
+          rota: `/quedas/${encodeURIComponent(idPropriedade)}`, usuario: identidade, propriedade: idPropriedade,
+          timeoutMs: 8000,
+          validar: dados => dados.idPropriedade === idPropriedade && Array.isArray(dados.quedas) &&
+            dados.quedas.every(queda => quedaValida(queda, hoje.slice(0, 10))),
+        });
+      } catch (erro) {
+        if (!(erro instanceof ServiceUnavailableException)) throw erro;
+        this.logger.warn('IA indisponível para quedas de produção. Usando cálculo local.');
       }
-
-      // Agrupar por búfala
-      const producoesPorBufala = this.agruparProducoesPorBufala(producoes);
-
-      let alertasCriados = 0;
-      const hoje = new Date();
-
-      for (const [id_bufala, listaProducoes] of Object.entries(producoesPorBufala)) {
-        try {
-          const analise = this.analisarQuedaProducao(listaProducoes, hoje);
-
-          if (analise.houveQueda && analise.percentualQueda >= AlertaConstants.QUEDA_PRODUCAO_PERCENTUAL_MINIMO) {
-            const alertaCriado = await this.criarAlertaQuedaProducao(id_bufala, analise, hoje, id_propriedade);
-            if (alertaCriado) alertasCriados++;
-          }
-        } catch (error) {
-          this.logger.error(`Erro ao processar búfala ${id_bufala}:`, error);
-        }
-      }
-
-      this.logger.log(`Verificação de queda de produção concluída: ${alertasCriados} alertas criados.`);
-      return alertasCriados;
-    } catch (error) {
-      this.logger.error('Erro na verificação de queda de produção:', error);
-      return 0;
-    }
-  }
-
-  /**
-   * Agrupa produções por búfala.
-   */
-  private agruparProducoesPorBufala(producoes: any[]): Record<string, any[]> {
-    const agrupado: Record<string, any[]> = {};
-
-    for (const prod of producoes) {
-      if (!agrupado[prod.idBufala]) {
-        agrupado[prod.idBufala] = [];
-      }
-      agrupado[prod.idBufala].push(prod);
+      if (resposta) return this.alertas.criarQuedasProducao(idPropriedade, resposta.quedas, hoje, titular ?? undefined);
     }
 
-    return agrupado;
-  }
-
-  /**
-   * Analisa se houve queda de produção comparando períodos.
-   */
-  private analisarQuedaProducao(
-    producoes: any[],
-    hoje: Date,
-  ): {
-    houveQueda: boolean;
-    percentualQueda: number;
-    mediaRecente: number;
-    mediaHistorica: number;
-  } {
-    const limite7dias = new Date(hoje);
-    limite7dias.setDate(hoje.getDate() - AlertaConstants.DIAS_ANALISE_PRODUCAO_RECENTE);
-
-    const limite37dias = new Date(hoje);
-    limite37dias.setDate(hoje.getDate() - AlertaConstants.DIAS_ANALISE_PRODUCAO_RECENTE - AlertaConstants.DIAS_ANALISE_PRODUCAO_HISTORICO);
-
-    // Separar produções em períodos
-    const producoesRecentes = producoes.filter((p) => new Date(p.dtOrdenha) >= limite7dias);
-    const producoesHistoricas = producoes.filter((p) => new Date(p.dtOrdenha) < limite7dias && new Date(p.dtOrdenha) >= limite37dias);
-
-    // Verificar quantidade mínima de registros
-    if (
-      producoesRecentes.length < AlertaConstants.MIN_REGISTROS_PRODUCAO_7_DIAS ||
-      producoesHistoricas.length < AlertaConstants.MIN_REGISTROS_PRODUCAO_30_DIAS
-    ) {
-      return {
-        houveQueda: false,
-        percentualQueda: 0,
-        mediaRecente: 0,
-        mediaHistorica: 0,
-      };
-    }
-
-    // Calcular médias
-    const mediaRecente = producoesRecentes.reduce((sum, p) => sum + this.normalizarQtOrdenha(p.qtOrdenha), 0) / producoesRecentes.length;
-
-    const mediaHistorica = producoesHistoricas.reduce((sum, p) => sum + this.normalizarQtOrdenha(p.qtOrdenha), 0) / producoesHistoricas.length;
-
-    if (mediaHistorica <= 0) {
-      return {
-        houveQueda: false,
-        percentualQueda: 0,
-        mediaRecente: 0,
-        mediaHistorica: 0,
-      };
-    }
-
-    // Calcular percentual de queda
-    const percentualQueda = ((mediaHistorica - mediaRecente) / mediaHistorica) * 100;
-
-    return {
-      houveQueda: percentualQueda > 0,
-      percentualQueda: Math.round(percentualQueda),
-      mediaRecente: Math.round(mediaRecente * 100) / 100,
-      mediaHistorica: Math.round(mediaHistorica * 100) / 100,
-    };
-  }
-
-  private normalizarQtOrdenha(valor: string | number | null | undefined): number {
-    const quantidade = typeof valor === 'number' ? valor : Number(valor ?? 0);
-    return Number.isFinite(quantidade) ? quantidade : 0;
-  }
-
-  /**
-   * Cria alerta de queda de produção.
-   */
-  private async criarAlertaQuedaProducao(
-    id_bufala: string,
-    analise: { percentualQueda: number; mediaRecente: number; mediaHistorica: number },
-    hoje: Date,
-    id_propriedade?: string,
-  ): Promise<boolean> {
-    try {
-      const bufalaData = await this.bufaloRepo.buscarBufaloCompleto(id_bufala);
-      if (!bufalaData) return false;
-
-      const grupoNome = bufalaData.grupo?.nomeGrupo ?? 'Não informado';
-      const propriedadeNome = bufalaData.propriedade?.nome ?? 'Não informada';
-
-      const propriedadeIdFinal = id_propriedade || bufalaData.idPropriedade;
-
-      // Prioridade baseada na gravidade da queda
-      const prioridade = analise.percentualQueda >= AlertaConstants.QUEDA_PRODUCAO_CRITICA ? PrioridadeAlerta.ALTA : PrioridadeAlerta.MEDIA;
-
-      const alertaDto: CreateAlertaDto = {
-        animal_id: bufalaData.idBufalo,
-        grupo: grupoNome,
-        localizacao: propriedadeNome,
-        id_propriedade: propriedadeIdFinal,
-        motivo: `Queda de ${analise.percentualQueda}% na produção de leite de ${bufalaData.nome}.`,
-        nicho: NichoAlerta.PRODUCAO,
-        data_alerta: hoje.toISOString().split('T')[0],
-        prioridade,
-        texto_ocorrencia_clinica: `Búfala ${bufalaData.nome} apresentou queda significativa de ${analise.percentualQueda}% na produção de leite. Média dos últimos 7 dias: ${analise.mediaRecente}L/dia. Média dos 30 dias anteriores: ${analise.mediaHistorica}L/dia. Redução pode indicar problemas de saúde (mastite, infecções), deficiência nutricional, estresse, problemas no manejo de ordenha ou início de gestação. Necessário investigar causa e implementar ações corretivas.`,
-        observacao: `Média últimos 7 dias: ${analise.mediaRecente}L. Média 30 dias anteriores: ${analise.mediaHistorica}L. Investigar saúde, alimentação e condições de manejo.`,
-        id_evento_origem: id_bufala,
-        tipo_evento_origem: 'QUEDA_PRODUCAO',
-      };
-
-      await this.alertasService.createIfNotExists(alertaDto);
-      return true;
-    } catch (error) {
-      this.logger.error('Erro ao criar alerta de queda de produção:', error);
-      return false;
-    }
+    const ordenhas = await this.producaoRepo.buscarProducoesRecentes(idPropriedade, new Date(janela.inicio).toISOString(), hoje);
+    return this.alertas.criarQuedasProducao(idPropriedade, calcularQuedasLocais(ordenhas, janela), hoje);
   }
 }

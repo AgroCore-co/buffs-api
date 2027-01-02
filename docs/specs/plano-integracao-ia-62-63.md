@@ -56,3 +56,11 @@ Plano para [#62](https://github.com/AgroCore-co/buffs-api/issues/62) e [#63](htt
 O cliente central envia `x-internal-key`, o `sub` em `x-user-id` e os UUIDs em `x-organizacao-id` e `x-propriedade-id`. O PostgreSQL filtra a consulta da propriedade no contexto da requisição. O FastAPI verifica os vínculos atuais antes de acessar o cache e consulta apenas os dados da propriedade. As duas versões precisam usar o mesmo contrato local.
 
 Passaram o build, 35 regressões Jest da integração e dos módulos relacionados, 38 regressões com o papel restrito do PostgreSQL e a auditoria de RLS, além de 199 testes Python. Um ensaio HTTP em loopback confirmou o contrato do cliente HTTP real do NestJS com o FastAPI, a troca de organização e a revogação com cache preenchido. O ensaio HTTP usou dados fictícios em memória. A validação de RLS usou o PostgreSQL descartável em uma suíte separada.
+
+## Implementação local do bloco 2
+
+O job das 4h consulta `/quedas` com a identidade do titular ativo. A verificação manual usa a conta autenticada. A migração `0029` permite obter a identidade do titular apenas no contexto do job da própria propriedade. A API confere novamente a titularidade, a propriedade, a fêmea e o ciclo antes de gravar uma sugestão da IA.
+
+Quando a IA está indisponível ou o job não encontra titular, a API compara os 7 dias completos mais recentes com os 30 anteriores em UTC. Exige pelo menos 3 e 10 dias válidos, respectivamente. Usa a menor redução entre litros por dia registrado e litros por ordenha e aplica o limite de 20%. Uma resposta válida com lista vazia encerra a verificação. Recusa da IA e resposta inválida ficam registradas como falhas da verificação.
+
+A primeira emissão abre uma janela de 360 horas por propriedade e animal, incluindo alertas removidos. Registros legados sem data de criação usam a data do alerta. A verificação programada e a manual compartilham a mesma transação de deduplicação. A leitura pessoal continua armazenada separadamente e a verificação contabiliza apenas novas inserções.

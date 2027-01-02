@@ -2,12 +2,15 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
 import { eq, and, desc, gte, lte, inArray, count, asc, isNull, sql, type SQL } from 'drizzle-orm';
-import { alertaleitura, alertas, bufalo, propriedade } from 'src/database/schema';
+import { alertaleitura, alertas, bufalo, ciclolactacao, grupo, propriedade } from 'src/database/schema';
 import { NichoAlerta, PrioridadeAlerta, type CreateAlertaDto } from '../dto/create-alerta.dto';
 
 import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
 import { alertaComLeituraDaConta, vistoPelaConta } from './leitura-alerta';
 import { alertaRetornoPendente, TIPO_RETORNO_SANITARIO } from './retorno-sanitario';
+
+import { diaDoParto, QuedaProducao, TIPO_QUEDA_PRODUCAO } from '../utils/queda-producao';
+import { AlertaConstants } from '../utils/alerta.constants';
 
 type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type AlertaInsert = typeof alertas.$inferInsert;
@@ -69,6 +72,74 @@ export class AlertaRepositoryDrizzle {
       if (!novos.length) return 0;
       const criados = await tx.insert(alertas).values(novos).returning({ id: alertas.idAlerta });
       return criados.length;
+    }, { isolationLevel: 'read committed' });
+  }
+
+  async criarQuedasProducao(idPropriedade: string, quedas: QuedaProducao[], hoje: string, titularJob?: string): Promise<number> {
+    if (!quedas.length) return 0;
+
+    return this.databaseService.db.transaction(async tx => {
+      // Serializa cron e verificação manual e libera o bloqueio no commit ou rollback.
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended('alertas:queda:' || ${idPropriedade}::uuid::text, 0))`);
+      const [fazenda] = await tx.select({ nome: propriedade.nome }).from(propriedade)
+        .where(and(eq(propriedade.idPropriedade, idPropriedade), isNull(propriedade.deletedAt))).for('share');
+      if (!fazenda) return 0;
+
+      if (titularJob) {
+        const revisao = await tx.execute<{ auth_id: string | null }>(
+          sql`SELECT buffs_titular_para_job_queda(${idPropriedade}::uuid) AS auth_id`,
+        );
+        if (revisao.rows[0]?.auth_id !== titularJob) return 0;
+      }
+
+      const ids = [...new Set(quedas.map(queda => queda.idBufala))];
+      const animais = await tx.select({ id: bufalo.idBufalo, nome: bufalo.nome, grupo: grupo.nomeGrupo,
+        ciclo: ciclolactacao.idCicloLactacao, parto: sql<string>`to_char(${ciclolactacao.dtParto} AT TIME ZONE 'UTC', 'YYYY-MM-DD')`,
+      }).from(bufalo).innerJoin(ciclolactacao, and(
+        eq(ciclolactacao.idBufala, bufalo.idBufalo), eq(ciclolactacao.idPropriedade, bufalo.idPropriedade),
+        isNull(ciclolactacao.deletedAt), isNull(ciclolactacao.dtSecagemReal), eq(ciclolactacao.status, 'Em Lactação'),
+      )).leftJoin(grupo, and(eq(grupo.idGrupo, bufalo.idGrupo), eq(grupo.idPropriedade, idPropriedade), isNull(grupo.deletedAt)))
+        .where(and(eq(bufalo.idPropriedade, idPropriedade), eq(bufalo.sexo, 'F'), eq(bufalo.status, true),
+          isNull(bufalo.deletedAt), inArray(bufalo.idBufalo, ids)))
+        .orderBy(asc(bufalo.idBufalo), desc(ciclolactacao.dtParto), asc(ciclolactacao.idCicloLactacao))
+        .for('share', { of: [bufalo, ciclolactacao] });
+      const cicloAtual = new Map<string, typeof animais[number]>();
+      for (const animal of animais) {
+        if (!cicloAtual.has(animal.id)) cicloAtual.set(animal.id, animal);
+      }
+
+      const recentes = await tx.select({ id: alertas.animalId }).from(alertas).where(and(
+        eq(alertas.idPropriedade, idPropriedade), inArray(alertas.animalId, ids),
+        sql`${alertas.tipoEventoOrigem} = 'QUEDA_PRODUCAO'`,
+        sql`coalesce(${alertas.createdAt}, ${alertas.dataAlerta}) > statement_timestamp() - interval '360 hours'`,
+      ));
+      const emitidos = new Set(recentes.map(alerta => alerta.id));
+      const novos: (Omit<AlertaInsert, 'dataAlerta' | 'createdAt' | 'updatedAt'> & {
+        dataAlerta: SQL; createdAt: SQL; updatedAt: SQL;
+      })[] = [];
+      const emitidoEm = sql`statement_timestamp()`;
+      for (const queda of quedas) {
+        const animal = cicloAtual.get(queda.idBufala);
+        if (!animal || emitidos.has(animal.id) ||
+            (queda.idCiclo ? queda.idCiclo !== animal.ciclo : diaDoParto(queda, hoje) !== animal.parto)) continue;
+
+        emitidos.add(animal.id);
+        novos.push({
+          idPropriedade, animalId: animal.id, idEventoOrigem: animal.id, tipoEventoOrigem: TIPO_QUEDA_PRODUCAO,
+          grupo: animal.grupo ?? 'Não informado', localizacao: fazenda.nome,
+          nicho: NichoAlerta.PRODUCAO, dataAlerta: emitidoEm, createdAt: emitidoEm, updatedAt: emitidoEm,
+          prioridade: !queda.podeSerSecagem && queda.percentual >= AlertaConstants.QUEDA_PRODUCAO_CRITICA
+            ? PrioridadeAlerta.ALTA : PrioridadeAlerta.MEDIA,
+          motivo: `Queda de ${queda.percentual.toFixed(1)}% na produção de leite de ${animal.nome}.`,
+          observacao: [
+            `Em ${queda.data}, a produção passou de ${queda.antes.toFixed(2)} para ${queda.agora.toFixed(2)} L/dia.`,
+            queda.podeSerSecagem ? 'A secagem pode estar se aproximando.' : 'Vale observar o animal.',
+            queda.doencaRegistrada ? `Doença registrada em ${queda.doencaRegistrada.data}: ${queda.doencaRegistrada.nome}.` : '',
+          ].filter(Boolean).join(' '),
+        });
+      }
+
+      return novos.length ? (await tx.insert(alertas).values(novos).returning({ id: alertas.idAlerta })).length : 0;
     }, { isolationLevel: 'read committed' });
   }
 

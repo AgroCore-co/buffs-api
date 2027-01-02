@@ -105,6 +105,9 @@ export const alertas = pgTable(
     index('idx_alerta_deleted_at')
       .using('btree', table.deletedAt.asc().nullsLast().op('timestamptz_ops'))
       .where(sql`(deleted_at IS NULL)`),
+    index('idx_alertas_janela_queda_producao')
+      .on(table.idPropriedade, table.animalId, sql`(coalesce(${table.createdAt}, ${table.dataAlerta})) DESC`)
+      .where(sql`${table.tipoEventoOrigem} = 'QUEDA_PRODUCAO'`),
     index('idx_alertas_sync_propriedade').on(table.idPropriedade, table.updatedAt.desc(), table.dataAlerta.desc()),
     index('idx_alertas_pendentes_origem')
       .on(table.idPropriedade, table.tipoEventoOrigem, table.nicho, table.idEventoOrigem, table.animalId)

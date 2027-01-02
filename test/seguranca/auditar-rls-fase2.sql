@@ -40,7 +40,7 @@ DECLARE
     'buffs_paginar_convites_emitidos', 'buffs_paginar_membros_propriedades',
     'buffs_propriedades_para_jobs', 'buffs_remover_membro_organizacao', 'buffs_remover_propriedade',
     'buffs_resolver_identidade',
-    'buffs_restaurar_propriedade', 'buffs_sair_organizacao', 'buffs_transferir_titularidade'
+    'buffs_restaurar_propriedade', 'buffs_sair_organizacao', 'buffs_titular_para_job_queda', 'buffs_transferir_titularidade'
   ];
   rotinas_atuais text[];
 BEGIN

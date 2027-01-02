@@ -2,6 +2,10 @@ import { BadRequestException, ConflictException, ForbiddenException, NotFoundExc
 import { IaClient } from '../../../core/ia/ia-client';
 import { of } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
+import { HttpService } from '@nestjs/axios';
+import { throwError } from 'rxjs';
+import { AlertaProducaoService } from '../../alerta/services/alerta-producao.service';
+import { ProducaoRepositoryDrizzle } from '../../alerta/repositories/producao.repository.drizzle';
 import { Test } from '@nestjs/testing';
 import * as ExcelJS from 'exceljs';
 import { sign } from 'jsonwebtoken';
@@ -245,6 +249,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoRestauracaoPropriedade);
     const migracaoLeituraAlertas = readFileSync('drizzle/0028_leitura-alertas-por-conta.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoLeituraAlertas);
+    await pool.query(readFileSync('drizzle/0029_alertas-queda-producao.sql', 'utf8').replaceAll('public.', namespace + '.'));
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -711,6 +716,80 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       await pool.query("DELETE FROM bufalo WHERE nome = 'Teste paginação' AND id_propriedade = $1", [fazendaA]);
     }
   }, 20000);
+
+  it('serializa a queda de produção entre cron e API, preserva leitura e reabre a janela após 15 dias', async () => {
+    const segredo = 'segredo-local-de-queda';
+    const diaEmUtc = (dias: number) => new Date(Date.now() - dias * 86400_000).toISOString().slice(0, 10);
+    const [idBufala, idCiclo] = [randomUUID(), randomUUID()];
+    const chamadasIa = jest.fn((_url, opcoes) => of({ data: {
+      idPropriedade: opcoes.headers['x-propriedade-id'],
+      quedas: [idBufala, animalA].map(id => ({ idBufala: id, data: diaEmUtc(1), dia: 180,
+        percentual: 50, antes: 10, agora: 5, podeSerSecagem: true,
+        doencaRegistrada: { nome: 'Mastite', data: diaEmUtc(2) } })),
+    } }));
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({
+        DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo, IA_INTERNAL_KEY: 'chave-local',
+      }))
+      .overrideProvider(HttpService).useValue({ get: chamadasIa })
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    try {
+      await pool.query(`INSERT INTO bufalo (id_bufalo,id_propriedade,nome,sexo,status) VALUES ($1,$2,'Bufala do teste','F',true)`, [idBufala, fazendaB]);
+      await pool.query(`INSERT INTO ciclolactacao (id_ciclo_lactacao,id_propriedade,id_bufala,dt_parto,padrao_dias,status)
+        VALUES ($1,$2,$3,$4,305,'Em Lactação')`, [idCiclo, fazendaB, idBufala, diaEmUtc(180) + 'T12:00:00Z']);
+      await app.init();
+      const api = request(app.getHttpServer());
+      const db = app.get(DatabaseService);
+      const producao = app.get(ProducaoRepositoryDrizzle);
+      const alertas = app.get(AlertaProducaoService);
+      const token = (sub: string) => 'Bearer ' + sign({ sub, session_id: randomUUID() }, segredo);
+      const funcionarioToken = token('auth-funcionario');
+      const donoToken = token('auth-dono-b');
+      const gerar = () => db.executarJobNaPropriedade(fazendaB, () => alertas.verificarQuedaProducao(fazendaB));
+      const manual = () => api.post('/alertas/verificar/' + fazendaB).query({ nichos: 'PRODUCAO' })
+        .set('Authorization', funcionarioToken).set('X-Organizacao-Id', orgB).expect(200);
+
+      expect(await db.executarJobNaPropriedade(fazendaA, () => producao.titularParaJob(fazendaB))).toBeNull();
+      expect(await db.executarComoUsuario({ idUsuario: donoB, idOrganizacao: orgB },
+        () => producao.titularParaJob(fazendaB))).toBeNull();
+      const [cron, resposta] = await Promise.all([gerar(), manual()]);
+      expect([cron, resposta.body.alertas_criados].sort()).toEqual([0, 1]);
+      expect(chamadasIa.mock.calls.map(([, opcoes]) => opcoes.headers['x-user-id']).sort())
+        .toEqual(['auth-dono-b', 'auth-funcionario']);
+      const listar = () => pool.query(`SELECT id_alerta, visto, prioridade, observacao FROM alertas
+        WHERE tipo_evento_origem = 'QUEDA_PRODUCAO'`);
+      const { rows } = await listar();
+      expect(rows).toEqual([expect.objectContaining({ visto: false, prioridade: 'MEDIA', observacao: expect.stringContaining('Mastite') })]);
+      const urlAlerta = '/alertas/' + rows[0].id_alerta;
+      await api.patch(urlAlerta + '/visto').query({ status: true })
+        .set('Authorization', funcionarioToken).set('X-Organizacao-Id', orgB).expect(200);
+      await api.get(urlAlerta).set('Authorization', donoToken).set('X-Organizacao-Id', orgB)
+        .expect(200).expect(({ body }) => expect(body.visto).toBe(false));
+      await api.get(urlAlerta).set('Authorization', token('auth-dono-a')).set('X-Organizacao-Id', orgA).expect(404);
+      expect(await gerar()).toBe(0);
+
+      // O cálculo local usa os mesmos critérios de deduplicação, inclusive para alerta removido.
+      await pool.query(`INSERT INTO dadoslactacao (id_lact,id_propriedade,id_bufala,id_ciclo_lactacao,dt_ordenha,qt_ordenha)
+        SELECT gen_random_uuid(), $1, $2, $3, (CURRENT_TIMESTAMP AT TIME ZONE 'UTC')::date - dias, litros
+        FROM (SELECT generate_series(8,17) dias, 10 litros UNION ALL SELECT generate_series(1,3), 5) ordenhas`,
+      [fazendaB, idBufala, idCiclo]);
+      chamadasIa.mockImplementation(() => throwError(() => ({ response: { status: 503 } })));
+      await pool.query(`UPDATE alertas SET visto = true, deleted_at = now(), created_at = now() - interval '359 hours'
+        WHERE id_alerta = $1`, [rows[0].id_alerta]);
+      expect(await gerar()).toBe(0);
+      await pool.query(`UPDATE alertas SET created_at = now() - interval '360 hours' WHERE id_alerta = $1`, [rows[0].id_alerta]);
+      expect((await Promise.all([gerar(), gerar()])).sort()).toEqual([0, 1]);
+      expect((await listar()).rows).toHaveLength(2);
+    } finally {
+      await app.close();
+      await pool.query('DELETE FROM alertas WHERE animal_id = $1', [idBufala]);
+      await pool.query('DELETE FROM dadoslactacao WHERE id_bufala = $1', [idBufala]);
+      await pool.query('DELETE FROM ciclolactacao WHERE id_bufala = $1', [idBufala]);
+      await pool.query('DELETE FROM bufalo WHERE id_bufalo = $1', [idBufala]);
+    }
+  });
 
   it('sincroniza a leitura entre sessões da mesma conta sem afetar outra conta nem duplicar o alerta', async () => {
     const segredo = 'segredo-local-de-teste';

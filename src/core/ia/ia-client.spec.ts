@@ -40,6 +40,8 @@ describe('IaClient', () => {
     await expect(cliente.consultar(consulta)).rejects.toMatchObject({
       status: 403, message: 'O serviço de IA recusou a consulta.',
     });
+    http.get.mockReturnValueOnce(throwError(() => ({ response: { status: 401 } })));
+    await expect(cliente.consultar(consulta)).rejects.toMatchObject({ status: 401 });
     http.get.mockReturnValueOnce(NEVER);
     await expect(cliente.consultar({ ...consulta, timeoutMs: 5 })).rejects.toMatchObject({ status: 503 });
   });
