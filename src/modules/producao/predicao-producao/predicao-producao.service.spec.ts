@@ -1,7 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { HttpService } from '@nestjs/axios';
-import { ConfigService } from '@nestjs/config';
-import { of } from 'rxjs';
+import { IaClient } from '../../../core/ia/ia-client';
 import { CacheService } from '../../../core/cache/cache.service';
 import { PredicaoProducaoService } from './predicao-producao.service';
 import { GenealogiaService } from '../../reproducao/genealogia/genealogia.service';
@@ -9,8 +7,8 @@ import { NotFoundException } from '@nestjs/common';
 
 describe('PredicaoProducaoService', () => {
   let service: PredicaoProducaoService;
-  let httpService: jest.Mocked<HttpService>;
-  let configService: jest.Mocked<ConfigService>;
+  let cliente: jest.Mocked<IaClient>;
+
   let cacheService: jest.Mocked<CacheService>;
   let genealogiaService: jest.Mocked<GenealogiaService>;
 
@@ -26,14 +24,7 @@ describe('PredicaoProducaoService', () => {
   });
 
   beforeEach(() => {
-    httpService = {
-      post: jest.fn(),
-    } as unknown as jest.Mocked<HttpService>;
-
-    configService = {
-      get: jest.fn().mockReturnValue('http://ia.local'),
-      getOrThrow: jest.fn().mockReturnValue('test-internal-key'),
-    } as unknown as jest.Mocked<ConfigService>;
+    cliente = { consultar: jest.fn() } as unknown as jest.Mocked<IaClient>;
 
     cacheService = {
       get: jest.fn(),
@@ -41,14 +32,14 @@ describe('PredicaoProducaoService', () => {
     } as unknown as jest.Mocked<CacheService>;
 
     genealogiaService = { propriedadeAutorizada: jest.fn<any>().mockResolvedValue('fazenda') } as unknown as jest.Mocked<GenealogiaService>;
-    service = new PredicaoProducaoService(httpService, configService, cacheService, genealogiaService);
+    service = new PredicaoProducaoService(cliente, cacheService, genealogiaService);
   });
 
   it('nega acesso antes de consultar o cache ou a IA', async () => {
     genealogiaService.propriedadeAutorizada.mockRejectedValue(new NotFoundException());
     await expect(service.predizerProducaoIndividual('animal', 'user-1')).rejects.toBeInstanceOf(NotFoundException);
     expect(cacheService.get).not.toHaveBeenCalled();
-    expect(httpService.post).not.toHaveBeenCalled();
+    expect(cliente.consultar).not.toHaveBeenCalled();
   });
 
   it('deve retornar predição do cache quando houver HIT', async () => {
@@ -58,7 +49,7 @@ describe('PredicaoProducaoService', () => {
     const result = await service.predizerProducaoIndividual('123e4567-e89b-42d3-a456-426614174000', 'user-1');
 
     expect(result).toEqual(cached);
-    expect(httpService.post).not.toHaveBeenCalled();
+    expect(cliente.consultar).not.toHaveBeenCalled();
     expect(cacheService.set).not.toHaveBeenCalled();
   });
 
@@ -67,28 +58,23 @@ describe('PredicaoProducaoService', () => {
     const payload = buildResposta(idFemea, 1111);
 
     cacheService.get.mockResolvedValue(undefined);
-    httpService.post.mockReturnValue(of({ data: payload } as any));
+    cliente.consultar.mockResolvedValue(payload);
 
     const result = await service.predizerProducaoIndividual(idFemea, 'user-10');
 
     expect(result).toEqual(payload);
-    expect(httpService.post).toHaveBeenCalledWith(
-      'http://ia.local/predicao-individual',
-      { idFemea },
-      {
-        headers: { 'x-user-id': 'user-10', 'x-internal-key': 'test-internal-key' },
-        timeout: 30000,
-      },
-    );
+    expect(cliente.consultar).toHaveBeenCalledWith(expect.objectContaining({
+      rota: '/predicao-individual', corpo: { idFemea }, propriedade: 'fazenda', usuario: 'user-10',
+    }));
     expect(cacheService.set).toHaveBeenCalledWith(`predicao:producao:fazenda:user-10:${idFemea}`, payload, 600000);
   });
 
   it('deve isolar cache por usuario e femea', async () => {
     cacheService.get.mockResolvedValue(undefined);
-    httpService.post.mockImplementation((_url: string, body?: any) => {
-      const idFemea = body?.idFemea as string;
+    cliente.consultar.mockImplementation(async ({ corpo }) => {
+      const idFemea = corpo?.idFemea as string;
       const litros = idFemea.endsWith('1') ? 900 : 1500;
-      return of({ data: buildResposta(idFemea, litros) } as any);
+      return buildResposta(idFemea, litros) as any;
     });
 
     const idFemeaA = '123e4567-e89b-42d3-a456-426614174001';
@@ -99,6 +85,6 @@ describe('PredicaoProducaoService', () => {
 
     expect(cacheService.get).toHaveBeenNthCalledWith(1, `predicao:producao:fazenda:user-77:${idFemeaA}`);
     expect(cacheService.get).toHaveBeenNthCalledWith(2, `predicao:producao:fazenda:user-77:${idFemeaB}`);
-    expect(httpService.post).toHaveBeenCalledTimes(2);
+    expect(cliente.consultar).toHaveBeenCalledTimes(2);
   });
 });

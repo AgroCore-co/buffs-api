@@ -50,3 +50,9 @@ Plano para [#62](https://github.com/AgroCore-co/buffs-api/issues/62) e [#63](htt
 - No Compose, remover args de build do Supabase, MODEL_FILE, MODEL_INFO_FILE e ia_models. Manter somente variáveis necessárias em execução por serviço e permitir iniciar a API com IA fora do ar. Validar a configuração local sem imprimir segredos.
 - Executar build, testes Jest dos módulos e `npm run test:multitenancy` com auditoria RLS, mais pytest na IA e testes HTTP entre os dois serviços. Injetar lentidão, falha parcial e resposta cruzada. Medir duração total do job sequencial em várias propriedades com IA indisponível. Se o tempo crescer pelo timeout por fazenda, limitar tentativas por execução em falhas de transporte compartilhadas.
 - Registrar resultados, tempos e contagens de criados, suprimidos, rejeitados e cálculos locais. Validar retorno ao cálculo local com IA desligada sem mudar leitura pessoal. A aprovação de cada issue depende dos seus testes HTTP e dos testes de isolamento compartilhados.
+
+## Validação local do bloco 1
+
+O cliente central envia `x-internal-key`, o `sub` em `x-user-id` e os UUIDs em `x-organizacao-id` e `x-propriedade-id`. O PostgreSQL filtra a consulta da propriedade no contexto da requisição. O FastAPI verifica os vínculos atuais antes de acessar o cache e consulta apenas os dados da propriedade. As duas versões precisam usar o mesmo contrato local.
+
+Passaram o build, 35 regressões Jest da integração e dos módulos relacionados, 38 regressões com o papel restrito do PostgreSQL e a auditoria de RLS, além de 199 testes Python. Um ensaio HTTP em loopback confirmou o contrato do cliente HTTP real do NestJS com o FastAPI, a troca de organização e a revogação com cache preenchido. O ensaio HTTP usou dados fictícios em memória. A validação de RLS usou o PostgreSQL descartável em uma suíte separada.

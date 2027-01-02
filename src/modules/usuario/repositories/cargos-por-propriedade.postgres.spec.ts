@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, NotFoundException, ValidationPipe } from '@nestjs/common';
+import { IaClient } from '../../../core/ia/ia-client';
+import { of } from 'rxjs';
 import { ConfigService } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import * as ExcelJS from 'exceljs';
@@ -928,6 +930,13 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     try {
       await app.init();
       const api = request(app.getHttpServer());
+      const db = app.get(DatabaseService);
+      const transporte = { get: jest.fn().mockReturnValue(of({ data: {} })) };
+      const ia = new IaClient(transporte as any, new ConfigService({ IA_INTERNAL_KEY: 'chave-local' }), db);
+      const consultarIa = (org: string, propriedade: string) => db.executarComoUsuario(
+        { idUsuario: funcionario, idOrganizacao: org },
+        () => ia.consultar({ rota: '/quedas/' + propriedade as `/${string}`, usuario: 'auth-funcionario', propriedade }),
+      );
       const membro = 'Bearer ' + sign({ sub: 'auth-funcionario' }, segredo);
       const gerenteToken = 'Bearer ' + sign({ sub: 'auth-gerente' }, segredo);
       const dono = 'Bearer ' + sign({ sub: 'auth-dono-a' }, segredo);
@@ -943,7 +952,14 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         .expect(({ body }) => expect(body.endereco).toMatchObject({ id_endereco: enderecoDaFazenda }));
       await api.get('/propriedades/' + fazendaA).set('Authorization', membro).set('X-Organizacao-Id', orgA).expect(200);
       await api.delete(membros + '/' + funcionario).set('Authorization', gerenteToken).set('X-Organizacao-Id', orgA).expect(403);
+      await consultarIa(orgA, fazendaA);
+      await expect(consultarIa(orgA, fazendaB)).rejects.toThrow(ForbiddenException);
+      expect(transporte.get).toHaveBeenCalledTimes(1);
       await api.delete(membros + '/' + funcionario).set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(204);
+      await expect(consultarIa(orgA, fazendaA)).rejects.toThrow(ForbiddenException);
+      await consultarIa(orgB, fazendaB);
+      expect(transporte.get).toHaveBeenCalledTimes(2);
+      expect(transporte.get.mock.calls.map(([, opcoes]) => opcoes.headers['x-organizacao-id'])).toEqual([orgA, orgB]);
       await api.get(rotaPerfil).set('Authorization', dono).set('X-Organizacao-Id', orgA).expect(404);
       await api.get(rotaPerfil).set('Authorization', outroDono).set('X-Organizacao-Id', orgB).expect(200);
       await api.get('/propriedades/' + fazendaA).set('Authorization', membro).set('X-Organizacao-Id', orgA).expect(403);

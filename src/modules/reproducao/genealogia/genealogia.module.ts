@@ -1,6 +1,5 @@
+import { IaClientModule } from '../../../core/ia/ia-client.module';
 import { Module } from '@nestjs/common';
-import { HttpModule } from '@nestjs/axios';
-import { ConfigModule } from '@nestjs/config';
 import { CacheModule } from '@nestjs/cache-manager';
 import { GenealogiaController } from './genealogia.controller';
 import { GenealogiaService } from './genealogia.service';
@@ -12,7 +11,7 @@ import { DatabaseModule } from '../../../core/database/database.module';
 import { UsuarioModule } from '../../usuario/usuario.module';
 
 @Module({
-  imports: [AuthModule, LoggerModule, DatabaseModule, CacheModule.register(), UsuarioModule, HttpModule, ConfigModule],
+  imports: [AuthModule, LoggerModule, DatabaseModule, CacheModule.register(), UsuarioModule, IaClientModule],
   controllers: [GenealogiaController],
   providers: [GenealogiaService, GenealogiaIAService, GenealogiaRepositoryDrizzle],
   exports: [GenealogiaService, GenealogiaIAService],
