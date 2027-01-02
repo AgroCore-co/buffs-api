@@ -866,6 +866,7 @@ SQL
 "${psql[@]}" < "$root/drizzle/0025_saida-voluntaria-organizacao.sql"
 "${psql[@]}" < "$root/drizzle/0026_transferencia-titularidade.sql"
 "${psql[@]}" < "$root/drizzle/0027_restauracao-propriedade.sql"
+"${psql[@]}" < "$root/drizzle/0028_leitura-alertas-por-conta.sql"
 auditoria_fase2=("${psql[@]}" -v login_api=login_api_teste -f -)
 "${auditoria_fase2[@]}" < "$root/test/seguranca/auditar-rls-fase2.sql"
 
@@ -975,6 +976,7 @@ if [[ -n "$modo" ]]; then
   cd "$root"
   BUFFS_TEST_DATABASE_URL="postgresql://postgres:${senha_postgres}@${endereco_postgres}/isolamento_api" \
     npm test -- --runInBand --runTestsByPath \
-    src/modules/usuario/repositories/cargos-por-propriedade.postgres.spec.ts
+    src/modules/usuario/repositories/cargos-por-propriedade.postgres.spec.ts \
+    src/modules/alerta/repositories/alerta.repository.postgres.spec.ts
   echo 'Validação local de multitenancy aprovada.'
 fi

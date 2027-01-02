@@ -2,12 +2,14 @@ import { BadRequestException, Injectable } from '@nestjs/common';
 import { DatabaseService } from 'src/core/database/database.service';
 import { LoggerService } from 'src/core/logger/logger.service';
 import { eq, and, desc, gte, lte, inArray, count, asc, isNull, sql, type SQL } from 'drizzle-orm';
-import { alertas, bufalo, propriedade } from 'src/database/schema';
-import { NichoAlerta, PrioridadeAlerta, type CreateAlertaDto, type UpdateAlertaDto } from '../dto/create-alerta.dto';
+import { alertaleitura, alertas, bufalo, propriedade } from 'src/database/schema';
+import { NichoAlerta, PrioridadeAlerta, type CreateAlertaDto } from '../dto/create-alerta.dto';
 
 import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
+import { alertaComLeituraDaConta, vistoPelaConta } from './leitura-alerta';
 import { alertaRetornoPendente, TIPO_RETORNO_SANITARIO } from './retorno-sanitario';
 
+type Transacao = Parameters<Parameters<DatabaseService['db']['transaction']>[0]>[0];
 type AlertaInsert = typeof alertas.$inferInsert;
 export type RetornoSanitario = Pick<AlertaInsert, 'dataAlerta' | 'motivo' | 'observacao' | 'localizacao' | 'grupo'>
   & { animalId: string; idEventoOrigem: string };
@@ -90,7 +92,6 @@ export class AlertaRepositoryDrizzle {
         dataAlerta: data.data_alerta,
         prioridade: data.prioridade,
         observacao: data.observacao,
-        visto: data.visto,
         idEventoOrigem: data.id_evento_origem,
         tipoEventoOrigem: data.tipo_evento_origem,
       };
@@ -105,10 +106,13 @@ export class AlertaRepositoryDrizzle {
           if (!animal) throw new BadRequestException('Animal indisponível para a propriedade do alerta.');
         }
 
-        return tx.insert(alertas).values(mappedData as AlertaInsert).returning();
+        const [criado] = await tx.insert(alertas).values(mappedData as AlertaInsert).returning();
+        if (!data.visto) return { ...criado, visto: false };
+        await this.registrarLeitura(tx, criado.idAlerta, true);
+        return tx.query.alertas.findFirst({ ...alertaComLeituraDaConta, where: eq(alertas.idAlerta, criado.idAlerta) });
       });
 
-      return { data: result[0], error: null };
+      return { data: result, error: null };
     } catch (error) {
       this.logRepositoryError('create', error);
       return { data: null, error };
@@ -190,7 +194,7 @@ export class AlertaRepositoryDrizzle {
       }
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.dataInicio) {
@@ -204,6 +208,7 @@ export class AlertaRepositoryDrizzle {
       const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
 
       const result = await this.databaseService.db.query.alertas.findMany({
+        ...alertaComLeituraDaConta,
         where: whereClause,
         orderBy: [asc(alertas.dataAlerta), desc(alertas.prioridade)],
         limit: filters.limit,
@@ -230,7 +235,7 @@ export class AlertaRepositoryDrizzle {
       }
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.dataInicio) {
@@ -267,7 +272,7 @@ export class AlertaRepositoryDrizzle {
       const conditions = [eq(alertas.idPropriedade, filters.idPropriedade), isNull(alertas.deletedAt), this.vinculoValido()];
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.nichos && filters.nichos.length > 0) {
@@ -279,6 +284,7 @@ export class AlertaRepositoryDrizzle {
       }
 
       const result = await this.databaseService.db.query.alertas.findMany({
+        ...alertaComLeituraDaConta,
         where: and(...conditions),
         with: {
           bufalo: {
@@ -308,7 +314,7 @@ export class AlertaRepositoryDrizzle {
       const conditions = [eq(alertas.idPropriedade, filters.idPropriedade), isNull(alertas.deletedAt), this.vinculoValido()];
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.nichos && filters.nichos.length > 0) {
@@ -347,7 +353,7 @@ export class AlertaRepositoryDrizzle {
       const conditions = [eq(alertas.animalId, filters.animalId), inArray(alertas.idPropriedade, filters.propriedades), isNull(alertas.deletedAt), this.vinculoValido()];
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.nichos && filters.nichos.length > 0) {
@@ -359,6 +365,7 @@ export class AlertaRepositoryDrizzle {
       }
 
       const result = await this.databaseService.db.query.alertas.findMany({
+        ...alertaComLeituraDaConta,
         where: and(...conditions),
         with: {
           bufalo: {
@@ -388,7 +395,7 @@ export class AlertaRepositoryDrizzle {
       const conditions = [eq(alertas.animalId, filters.animalId), inArray(alertas.idPropriedade, filters.propriedades), isNull(alertas.deletedAt), this.vinculoValido()];
 
       if (filters.visto !== undefined) {
-        conditions.push(eq(alertas.visto, filters.visto));
+        conditions.push(eq(vistoPelaConta, filters.visto));
       }
 
       if (filters.nichos && filters.nichos.length > 0) {
@@ -417,6 +424,7 @@ export class AlertaRepositoryDrizzle {
   async findOne(idAlerta: string, propriedades?: string[]) {
     try {
       const result = await this.databaseService.db.query.alertas.findFirst({
+        ...alertaComLeituraDaConta,
         where: and(eq(alertas.idAlerta, idAlerta), isNull(alertas.deletedAt), this.vinculoValido(),
           propriedades ? inArray(alertas.idPropriedade, propriedades) : undefined),
       });
@@ -432,27 +440,34 @@ export class AlertaRepositoryDrizzle {
     }
   }
 
-  /**
-   * Atualiza status de visualização de um alerta
-   * Mapeia snake_case (DTO) para camelCase (schema)
-   */
-  async update(idAlerta: string, data: Pick<UpdateAlertaDto, 'visto'>, propriedades: string[]) {
+  private async registrarLeitura(tx: Transacao, idAlerta: string, visto: boolean): Promise<void> {
+    await tx.insert(alertaleitura)
+      .values({ idAlerta, idUsuario: sql`buffs_usuario_atual()`, visto })
+      .onConflictDoUpdate({
+        target: [alertaleitura.idAlerta, alertaleitura.idUsuario],
+        set: { visto, atualizadoEm: sql`clock_timestamp()` },
+        setWhere: sql`${alertaleitura.visto} IS DISTINCT FROM ${visto}`,
+      });
+  }
+
+  async setVisto(idAlerta: string, visto: boolean, propriedades: string[]) {
     try {
-      const updateData: Partial<AlertaInsert> = {
-        updatedAt: new Date().toISOString(),
-      };
-
-      if (data.visto !== undefined) updateData.visto = data.visto;
-
-      const result = await this.databaseService.db.update(alertas).set(updateData).where(and(eq(alertas.idAlerta, idAlerta), isNull(alertas.deletedAt), this.vinculoValido(), inArray(alertas.idPropriedade, propriedades))).returning();
-
-      if (!result || result.length === 0) {
+      const data = await this.databaseService.db.transaction(async tx => {
+        const condicoes = and(eq(alertas.idAlerta, idAlerta), isNull(alertas.deletedAt),
+          this.vinculoValido(), inArray(alertas.idPropriedade, propriedades));
+        const [alerta] = await tx.select({ id: alertas.idAlerta }).from(alertas).where(condicoes).for('share');
+        if (!alerta) return null;
+        await this.registrarLeitura(tx, alerta.id, visto);
+        return tx.query.alertas.findFirst({ ...alertaComLeituraDaConta, where: condicoes });
+      });
+      if (data) return { data, error: null };
+      return { data: null, error: { code: 'PGRST116', message: 'Alerta não encontrado' } };
+    } catch (error) {
+      const falha = error as { cause?: { code?: string }; code?: string } | null;
+      if ((falha?.cause?.code ?? falha?.code) === '42501') {
         return { data: null, error: { code: 'PGRST116', message: 'Alerta não encontrado' } };
       }
-
-      return { data: result[0], error: null };
-    } catch (error) {
-      this.logRepositoryError('update', error);
+      this.logRepositoryError('setVisto', error);
       return { data: null, error };
     }
   }

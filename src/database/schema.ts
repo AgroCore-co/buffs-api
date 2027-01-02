@@ -122,6 +122,16 @@ export const alertas = pgTable(
   ],
 );
 
+export const alertaleitura = pgTable('alertaleitura', {
+  idAlerta: uuid('id_alerta').notNull().references(() => alertas.idAlerta, { onDelete: 'cascade' }),
+  idUsuario: uuid('id_usuario').notNull().references(() => usuario.idUsuario, { onDelete: 'cascade' }),
+  visto: boolean().notNull(),
+  atualizadoEm: timestamp('atualizado_em', { withTimezone: true, mode: 'string' }).notNull().default(sql`clock_timestamp()`),
+}, (table) => [
+  primaryKey({ columns: [table.idAlerta, table.idUsuario], name: 'alertaleitura_pkey' }),
+  index('idx_alertaleitura_usuario_atualizacao').on(table.idUsuario, table.atualizadoEm, table.idAlerta),
+]);
+
 export const coleta = pgTable(
   'coleta',
   {

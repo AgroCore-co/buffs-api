@@ -1,8 +1,9 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
-import { and, desc, eq, gte } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { DatabaseService } from '../../../core/database/database.service';
 import { LoggerService } from '../../../core/logger/logger.service';
-import { alertas } from '../../../database/schema';
+import { alertaleitura, alertas } from '../../../database/schema';
+import { alertaComLeituraDaConta } from '../../alerta/repositories/leitura-alerta';
 
 import { animalDaPropriedade } from '../../../core/database/vinculos-propriedade';
 
@@ -25,10 +26,18 @@ export class SyncAlertasRepository {
     try {
       const conditions = [eq(alertas.idPropriedade, idPropriedade), animalDaPropriedade(this.databaseService.db, alertas.animalId, idPropriedade)];
       if (updatedAt) {
-        conditions.push(gte(alertas.updatedAt, updatedAt));
+        conditions.push(sql`${alertas.idAlerta} IN (
+          SELECT a.id_alerta FROM ${alertas} a
+          WHERE a.id_propriedade = ${idPropriedade} AND a.updated_at >= ${updatedAt}::timestamptz
+          UNION ALL
+          SELECT l.id_alerta FROM ${alertaleitura} l JOIN ${alertas} a USING (id_alerta)
+          WHERE a.id_propriedade = ${idPropriedade} AND l.id_usuario = buffs_usuario_atual()
+            AND l.atualizado_em >= ${updatedAt}::timestamptz
+        )`);
       }
 
       return await this.databaseService.db.query.alertas.findMany({
+        ...alertaComLeituraDaConta,
         where: and(...conditions),
         with: {
           bufalo: {
@@ -38,7 +47,7 @@ export class SyncAlertasRepository {
             },
           },
         },
-        orderBy: [desc(alertas.updatedAt), desc(alertas.dataAlerta)],
+        orderBy: [desc(alertaComLeituraDaConta.extras.updatedAt.sql), desc(alertas.dataAlerta)],
       });
     } catch (error) {
       this.logRepositoryError('findByPropriedade', error);

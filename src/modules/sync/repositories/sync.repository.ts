@@ -16,6 +16,7 @@ import {
 
 import { animalDaPropriedade, medicacaoDaPropriedade, origemDoMaterialNaPropriedade, vinculosDaCoberturaNaPropriedade } from '../../../core/database/vinculos-propriedade';
 import { limitarReferenciasRebanho } from '../../../core/database/referencias-rebanho';
+import { alertaComLeituraDaConta } from '../../alerta/repositories/leitura-alerta';
 
 export interface SyncQueryResult<T = Record<string, unknown>> {
   data: T[];
@@ -221,14 +222,15 @@ export class SyncRepository {
 
     const [data, totalResult, updatedAtResult] = await Promise.all([
       db.query.alertas.findMany({
+        ...alertaComLeituraDaConta,
         where: escopo,
-        orderBy: [desc(alertas.updatedAt), desc(alertas.dataAlerta)],
+        orderBy: [desc(alertaComLeituraDaConta.extras.updatedAt.sql), desc(alertas.dataAlerta)],
         limit,
         offset,
       }),
       db.select({ count: count() }).from(alertas).where(escopo),
       db
-        .select({ updatedAt: sql<string | null>`MAX(${alertas.updatedAt})` })
+        .select({ updatedAt: sql<string | null>`MAX(${alertaComLeituraDaConta.extras.updatedAt.sql})` })
         .from(alertas)
         .where(escopo),
     ]);

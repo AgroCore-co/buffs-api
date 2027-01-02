@@ -286,7 +286,7 @@ export class AlertasController {
   @ApiOperation({
     summary: 'Gerencia status de visualização do alerta',
     description: `
-      Marca um alerta como visto ou não visto para controle do usuário.
+      Marca um alerta como visto ou não visto para a conta autenticada.
       
       **Funcionalidade:**
       - Permite rastreamento de quais alertas já foram verificados

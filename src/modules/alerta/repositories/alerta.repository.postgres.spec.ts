@@ -25,6 +25,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
       visto boolean, id_evento_origem uuid, tipo_evento_origem varchar(50), id_propriedade uuid,
       created_at timestamptz DEFAULT now(), updated_at timestamptz, deleted_at timestamptz
     )`);
+    await pool.query(`CREATE TABLE alertaleitura (id_alerta uuid, id_usuario uuid, visto boolean, atualizado_em timestamptz);
+      CREATE FUNCTION buffs_usuario_atual() RETURNS uuid LANGUAGE sql STABLE AS 'SELECT NULL::uuid'`);
     await pool.query("INSERT INTO alertas (id_alerta, motivo, nicho, data_alerta, prioridade, visto, id_propriedade, updated_at) VALUES ($1, 'motivo', 'MANEJO', now(), 'MEDIA', false, $2, '2020-01-01')", [id, propriedade]);
     await pool.query("CREATE TABLE bufalo (id_bufalo uuid PRIMARY KEY, id_propriedade uuid, deleted_at timestamptz); CREATE TABLE propriedade (id_propriedade uuid PRIMARY KEY, deleted_at timestamptz)");
     await pool.query("INSERT INTO propriedade (id_propriedade) VALUES ($1)", [propriedade]);
@@ -51,7 +53,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query("INSERT INTO alertas (id_alerta, animal_id, id_propriedade, motivo, nicho, prioridade, data_alerta, visto) VALUES ($1,$3,$4,'inconsistente','MANEJO','MEDIA',now(),false),($2,null,$5,'local','MANEJO','MEDIA',now(),false)", [inconsistente, local, animal, propriedade, outro]);
     expect((await repo.findOne(inconsistente, [propriedade])).data).toBeNull();
     expect((await repo.findOne(local, [propriedade])).data).toBeNull();
-    expect((await repo.update(local, { visto: true }, [propriedade])).data).toBeNull();
+    expect((await repo.setVisto(local, true, [propriedade])).data).toBeNull();
     expect((await repo.remove(local, [propriedade])).error).toMatchObject({ code: 'PGRST116' });
     expect((await repo.findOne(local, [outro])).data).toMatchObject({ visto: false, deletedAt: null });
     expect((await repo.countAll({ propriedades: [propriedade] })).count).toBe(0);

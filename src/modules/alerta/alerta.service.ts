@@ -117,81 +117,8 @@ export class AlertasService {
   }
 
   /**
-   * Cria um alerta apenas se não existir um alerta duplicado com a mesma origem de evento.
-   * Este método implementa lógica de idempotência para evitar alertas duplicados nos schedulers.
-   *
-   * **Lógica de Idempotência (4 cenários):**
-   *
-   * 1. **Alerta não existe:**
-   *    -  Cria novo alerta normalmente
-   *
-   * 2. **Alerta existe e NÃO foi visto:**
-   *    -  NÃO cria duplicata
-   *    -  Retorna o alerta existente
-   *    - Motivo: Usuário ainda não verificou o alerta anterior
-   *
-   * 3. **Alerta existe, FOI visto, é do tipo recorrente:**
-   *    - Verifica se já existe alerta NÃO VISTO para a MESMA DATA
-   *    - Se existe:  Não cria (evita duplicatas no mesmo dia)
-   *    - Se não existe: Cria novo alerta (situação persiste)
-   *    - Tipos recorrentes: FEMEA_VAZIA, COBERTURA_SEM_DIAGNOSTICO
-   *
-   * 4. **Alerta existe, FOI visto, NÃO é recorrente:**
-   *    -  Cria novo alerta
-   *    - Motivo: Pode ser uma nova ocorrência do mesmo evento
-   *
-   * **Identificação de Alerta Único:**
-   * - tipo_evento_origem (ex: 'FEMEA_VAZIA', 'NASCIMENTO_PREVISTO')
-   * - id_evento_origem (ex: ID da cobertura, ID do búfalo)
-   * - animal_id (ID do animal relacionado)
-   * - nicho (CLINICO, SANITARIO, REPRODUCAO, MANEJO)
-   *
-   * **Exemplos de Uso:**
-   *
-   * ```typescript
-   * // Exemplo 1: Fêmea vazia (recorrente)
-   * // Dia 1: Cria alerta (fêmea vazia há 180 dias)
-   * await createIfNotExists({
-   *   tipo_evento_origem: 'FEMEA_VAZIA',
-   *   id_evento_origem: 'bufala-123',
-   *   animal_id: 'bufala-123',
-   *   nicho: 'REPRODUCAO',
-   *   data_alerta: '2025-11-12'
-   * });
-   * // Resultado: Alerta criado
-   *
-   * // Dia 2: Scheduler roda novamente (ainda não foi visto)
-   * // Resultado: Não cria, retorna alerta do dia 1
-   *
-   * // Dia 3: Usuário marca como visto
-   * await setVisto('alerta-id', true);
-   *
-   * // Dia 4: Scheduler roda novamente (fêmea continua vazia)
-   * // Resultado:  Cria novo alerta (situação persiste)
-   *
-   * // Exemplo 2: Nascimento previsto (não recorrente)
-   * await createIfNotExists({
-   *   tipo_evento_origem: 'NASCIMENTO_PREVISTO',
-   *   id_evento_origem: 'cobertura-456',
-   *   animal_id: 'bufala-789',
-   *   nicho: 'REPRODUCAO',
-   *   data_alerta: '2025-12-01'
-   * });
-   * // Resultado: Sempre cria se não existe não visto
-   * ```
-   *
-   * **Comportamento nos Schedulers:**
-   * - Executam diariamente (CRON)
-   * - Buscam eventos que requerem atenção
-   * - Chamam createIfNotExists() para cada evento
-   * - Sistema garante: 1 evento = 1 alerta não visto por vez
-   *
-   * @param createAlertaDto - Dados do alerta a ser criado
-   * @returns O alerta criado ou o alerta existente (se não foi visto)
-   * @throws InternalServerErrorException - Se houver erro ao verificar ou criar alerta
-   *
-   * @see create - Para criação sem verificação de duplicatas
-   * @see AlertasScheduler - Onde este método é utilizado
+   * Deduplica alertas ativos pela origem da ocorrência. O marcador compartilhado
+   * legado continua sendo consultado pelos jobs.
    */
   async createIfNotExists(createAlertaDto: CreateAlertaDto) {
     try {
@@ -235,7 +162,7 @@ export class AlertasService {
             return existingAlert;
           }
 
-          // Se o alerta existe mas foi visto, verifica se precisa criar um novo
+          // Se o marcador legado estiver ativo, verifica se precisa criar um novo
           // baseado na data do alerta (para alertas recorrentes como fêmeas vazias)
           if (existingAlert.visto) {
             // Para tipos recorrentes (FEMEA_VAZIA, COBERTURA_SEM_DIAGNOSTICO),
@@ -534,36 +461,9 @@ export class AlertasService {
     return formatDateFields(data!, ['data_alerta']);
   }
 
-  /**
-   * Atualiza o status de visualização de um alerta específico.
-   *
-   * **Funcionalidade:**
-   * - Marca alertas como vistos/não vistos para controle do usuário
-   * - Atualiza automaticamente o campo `updated_at` com timestamp atual
-   * - Valida existência do alerta antes de atualizar
-   *
-   * **Importante para alertas recorrentes:**
-   * - Quando um alerta recorrente (FEMEA_VAZIA, COBERTURA_SEM_DIAGNOSTICO) é marcado como visto,
-   *   o scheduler pode criar um NOVO alerta no dia seguinte se a situação persistir
-   * - Isso permite ao usuário "resolver" temporariamente um alerta sem perder o rastreamento
-   *
-   * **Exemplo de uso no frontend:**
-   * ```typescript
-   * // Usuário visualiza detalhes do alerta
-   * await PATCH('/alertas/123/visto?status=true');
-   *
-   * // Usuário quer marcar como não visto novamente
-   * await PATCH('/alertas/123/visto?status=false');
-   * ```
-   *
-   * @param id - UUID do alerta a ser atualizado
-   * @param visto - Novo status de visualização (true = visto, false = não visto)
-   * @returns Objeto do alerta com status atualizado
-   * @throws NotFoundException - Se o alerta não for encontrado
-   * @throws InternalServerErrorException - Se houver erro ao atualizar
-   */
+  /** Atualiza a leitura na conta autenticada. */
   async setVisto(id: string, visto: boolean, propriedades: string[]) {
-    const { data, error } = await this.alertaRepo.update(id, { visto }, propriedades);
+    const { data, error } = await this.alertaRepo.setVisto(id, visto, propriedades);
 
     if (error) {
       // Pode acontecer se o item for deletado entre a verificação e a atualização

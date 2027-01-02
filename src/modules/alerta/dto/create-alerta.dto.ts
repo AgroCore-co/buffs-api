@@ -72,7 +72,7 @@ export class CreateAlertaDto {
   @IsOptional()
   observacao?: string;
 
-  @ApiProperty({ description: 'Indica se o alerta já foi visualizado', example: false, required: false })
+  @ApiProperty({ description: 'Marca o alerta como visto para a conta que o cria', example: false, required: false })
   @IsBoolean()
   @IsOptional()
   visto?: boolean;

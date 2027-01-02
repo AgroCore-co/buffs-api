@@ -16,7 +16,7 @@ DECLARE
   compartimentadas text[] := ARRAY['endereco','organizacao','propriedade','usuario','usuarioorganizacao','usuariopropriedade'];
   internas text[] := ARRAY['conviteorganizacao','convitepropriedade'];
   historico text[] := ARRAY['auditoriaorganizacao','auditoriapropriedade'];
-  tabelas text[] := rebanho || operacionais || compartimentadas || internas || historico || ARRAY['raca'];
+  tabelas text[] := rebanho || operacionais || compartimentadas || internas || historico || ARRAY['raca','alertaleitura'];
   tabela text;
   relacao oid;
   dono oid;
@@ -109,6 +109,7 @@ BEGIN
     colunas_update := CASE tabela
       WHEN 'endereco' THEN ARRAY['pais','estado','cidade','bairro','rua','cep','numero','ponto_referencia','deleted_at']
       WHEN 'propriedade' THEN ARRAY['nome','p_abcb','tipo_manejo','updated_at']
+      WHEN 'alertaleitura' THEN ARRAY['visto','atualizado_em']
       WHEN 'usuario' THEN ARRAY['nome','telefone','id_endereco','updated_at']
       WHEN 'usuariopropriedade' THEN ARRAY['cargo']
       WHEN 'organizacao' THEN ARRAY[]::text[]
@@ -130,7 +131,7 @@ BEGIN
     END LOOP;
 
     politicas_esperadas := CASE
-      WHEN tabela = 'raca' OR tabela = ANY(historico) THEN ARRAY[]::text[]
+      WHEN tabela IN ('raca','alertaleitura') OR tabela = ANY(historico) THEN ARRAY[]::text[]
       WHEN tabela = ANY(internas) THEN ARRAY[]::text[]
       WHEN tabela = 'etl_jobs' THEN ARRAY['buffs_api_bloqueia_etl:*']
       WHEN tabela = ANY(rebanho) THEN ARRAY['buffs_api_escopo_rebanho:*']
@@ -153,6 +154,7 @@ BEGIN
       CASE WHEN tabela = 'etl_jobs' OR tabela = ANY(internas) THEN ARRAY[]::text[]
         WHEN tabela = 'auditoriaorganizacao' THEN ARRAY['buffs_api_le_auditoria_org:r']
         WHEN tabela = 'auditoriapropriedade' THEN ARRAY['buffs_api_le_auditoria_propriedade:r']
+        WHEN tabela = 'alertaleitura' THEN ARRAY['buffs_api_leitura_do_alerta:*']
         ELSE ARRAY['buffs_api_operacao:*']
       END
     ) THEN

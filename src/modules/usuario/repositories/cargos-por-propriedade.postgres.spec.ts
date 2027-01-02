@@ -8,6 +8,8 @@ import { AppModule } from '../../../app.module';
 import { DatabaseService } from '../../../core/database/database.service';
 import { SupabaseService } from '../../../core/supabase/supabase.service';
 import { AlertasScheduler } from '../../alerta/alerta.scheduler';
+import { AlertasService } from '../../alerta/alerta.service';
+import { NichoAlerta } from '../../alerta/dto/create-alerta.dto';
 import { AlertaSanitarioService } from '../../alerta/services/alerta-sanitario.service';
 import { BufaloService } from '../../rebanho/bufalo/bufalo.service';
 import { BufaloScheduler } from '../../rebanho/bufalo/bufalo.scheduler';
@@ -121,7 +123,7 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
         ON bufalo (id_propriedade, lower(btrim(brinco)))
         WHERE deleted_at IS NULL AND btrim(brinco) <> '';
       ALTER TABLE alimregistro ALTER COLUMN id_registro SET DEFAULT gen_random_uuid();
-      ALTER TABLE alertas ALTER COLUMN id_alerta SET DEFAULT gen_random_uuid(),
+      ALTER TABLE alertas ADD PRIMARY KEY (id_alerta), ALTER COLUMN id_alerta SET DEFAULT gen_random_uuid(),
         ALTER COLUMN visto SET DEFAULT false, ALTER COLUMN created_at SET DEFAULT now(),
         ALTER COLUMN updated_at SET DEFAULT now();
     `);
@@ -239,6 +241,8 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     await pool.query(migracaoTransferenciaTitularidade);
     const migracaoRestauracaoPropriedade = readFileSync('drizzle/0027_restauracao-propriedade.sql', 'utf8').replaceAll('public.', namespace + '.');
     await pool.query(migracaoRestauracaoPropriedade);
+    const migracaoLeituraAlertas = readFileSync('drizzle/0028_leitura-alertas-por-conta.sql', 'utf8').replaceAll('public.', namespace + '.');
+    await pool.query(migracaoLeituraAlertas);
     await pool.query("UPDATE usuario SET nome = 'Proprietário B' WHERE id_usuario = $1", [donoB]);
     await pool.query('UPDATE dadoslactacao SET id_usuario = $1 WHERE id_lact = $2', [donoB, ordenhaB]);
     await pool.query('UPDATE alimregistro SET id_usuario = $1 WHERE id_registro = $2', [donoB, registroB]);
@@ -703,6 +707,101 @@ const url = process.env.BUFFS_TEST_DATABASE_URL;
     } finally {
       await app.close();
       await pool.query("DELETE FROM bufalo WHERE nome = 'Teste paginação' AND id_propriedade = $1", [fazendaA]);
+    }
+  }, 20000);
+
+  it('sincroniza a leitura entre sessões da mesma conta sem afetar outra conta nem duplicar o alerta', async () => {
+    const segredo = 'segredo-local-de-teste';
+    const modulo = await Test.createTestingModule({ imports: [AppModule] })
+      .overrideProvider(ConfigService).useValue(new ConfigService({ DATABASE_URL: urlApi.href, SUPABASE_JWT_SECRET: segredo }))
+      .overrideProvider(SupabaseService).useValue({})
+      .compile();
+    const app = modulo.createNestApplication({ logger: false });
+    app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true }));
+    try {
+      await app.init();
+      const db = app.get(DatabaseService);
+      const alertas = app.get(AlertasService);
+      const origem = randomUUID();
+      const gerar = () => db.executarJobNaPropriedade(fazendaB, () => alertas.criarRetornosSanitarios(fazendaB, [
+        { idEventoOrigem: origem, animalId: animalB, dataAlerta: '2026-04-01T00:00:00Z', motivo: 'Retorno para testar leitura' },
+      ]));
+      expect(await gerar()).toBe(1);
+      const { rows: [alerta] } = await pool.query(`
+        UPDATE alertas SET updated_at = '2020-01-01T00:00:00Z' WHERE id_evento_origem = $1 RETURNING id_alerta
+      `, [origem]);
+      const id = alerta.id_alerta;
+      const rota = '/alertas/' + id;
+      const dispositivos = [
+        { api: request.agent(app.getHttpServer()), token: 'Bearer ' + sign({ sub: 'auth-funcionario', session_id: randomUUID() }, segredo) },
+        { api: request.agent(app.getHttpServer()), token: 'Bearer ' + sign({ sub: 'auth-funcionario', session_id: randomUUID() }, segredo) },
+        { api: request.agent(app.getHttpServer()), token: 'Bearer ' + sign({ sub: 'auth-dono-b', session_id: randomUUID() }, segredo) },
+      ];
+      const [primeiro, segundo, outraConta] = dispositivos;
+      const ler = (sessao: typeof primeiro, caminho = rota, org = orgB) =>
+        sessao.api.get(caminho).set('Authorization', sessao.token).set('X-Organizacao-Id', org);
+      const marcar = (sessao: typeof primeiro, status: boolean, org = orgB) =>
+        sessao.api.patch(rota + '/visto').query({ status }).set('Authorization', sessao.token).set('X-Organizacao-Id', org);
+      const delta = (sessao: typeof primeiro) => ler(sessao, '/sync/alertas')
+        .query({ propriedadeId: fazendaB, updated_at: '2025-01-01T00:00:00Z' });
+
+      await ler(segundo).expect(200).expect(({ body }) => expect(body.visto).toBe(false));
+      await marcar(primeiro, true, orgA).expect(404);
+      await ler(segundo, rota, orgA).expect(404);
+      await Promise.all([marcar(primeiro, true).expect(200), marcar(segundo, true).expect(200)]);
+      await ler(segundo).expect(200).expect(({ body }) => expect(body.visto).toBe(true));
+      await ler(outraConta).expect(200).expect(({ body }) => expect(body.visto).toBe(false));
+
+      for (const caminho of ['/alertas', '/alertas/propriedade/' + fazendaB, '/alertas/animal/' + animalB]) {
+        const { body: pendentes } = await ler(segundo, caminho).query({ limit: 100 }).expect(200);
+        const { body: todos } = await ler(segundo, caminho).query({ incluirVistos: true, limit: 100 }).expect(200);
+        expect(pendentes.data.some(item => item.idAlerta === id)).toBe(false);
+        expect(todos.data).toContainEqual(expect.objectContaining({ idAlerta: id, visto: true }));
+        expect(todos.meta.total).toBe(pendentes.meta.total + 1);
+        await ler(outraConta, caminho).query({ limit: 100 }).expect(200).expect(({ body }) =>
+          expect(body.data).toContainEqual(expect.objectContaining({ idAlerta: id, visto: false })));
+      }
+      await delta(segundo).expect(200).expect(({ body }) =>
+        expect(body).toContainEqual(expect.objectContaining({ idAlerta: id, visto: true })));
+      await delta(outraConta).expect(200).expect(({ body }) => expect(body.some(item => item.idAlerta === id)).toBe(false));
+      await ler(segundo, `/sync/${fazendaB}/alertas`).expect(200).expect(({ body }) =>
+        expect(body.data).toContainEqual(expect.objectContaining({ id, visto: true })));
+
+      const leituras = () => db.db.execute(sql`SELECT id_usuario FROM alertaleitura WHERE id_alerta = ${id}`);
+      expect((await db.executarComoUsuario({ idUsuario: funcionario, idOrganizacao: orgB }, leituras)).rows)
+        .toEqual([{ id_usuario: funcionario }]);
+      expect((await db.executarComoUsuario({ idUsuario: funcionario, idOrganizacao: orgA }, leituras)).rows).toEqual([]);
+      expect((await db.executarComoUsuario({ idUsuario: donoB, idOrganizacao: orgB }, leituras)).rows).toEqual([]);
+      await expect(db.executarComoUsuario({ idUsuario: donoB, idOrganizacao: orgB }, () => db.db.execute(sql`
+        INSERT INTO alertaleitura (id_alerta,id_usuario,visto) VALUES (${id},${funcionario},false)
+      `))).rejects.toMatchObject({ cause: { code: '42501' } });
+
+      expect(await Promise.all([gerar(), gerar()])).toEqual([0, 0]);
+      expect((await pool.query('SELECT visto FROM alertas WHERE id_evento_origem = $1', [origem])).rows).toEqual([{ visto: false }]);
+      await marcar(outraConta, true).expect(200);
+      await marcar(primeiro, false).expect(200).expect(({ body }) => expect(body.visto).toBe(false));
+      await delta(segundo).expect(200).expect(({ body }) =>
+        expect(body).toContainEqual(expect.objectContaining({ idAlerta: id, visto: false })));
+      await ler(outraConta).expect(200).expect(({ body }) => expect(body.visto).toBe(true));
+      await outraConta.api.delete(rota).set('Authorization', outraConta.token).set('X-Organizacao-Id', orgB).expect(204);
+      await marcar(segundo, true).expect(404);
+      await delta(segundo).expect(200).expect(({ body }) =>
+        expect(body).toContainEqual(expect.objectContaining({ idAlerta: id, deletedAt: expect.any(String) })));
+
+      const manual = {
+        id_propriedade: fazendaB, motivo: 'Teste de criação e leitura', nicho: NichoAlerta.MANEJO,
+        data_alerta: '2026-04-01T00:00:00Z', tipo_evento_origem: 'TESTE_LEITURA', id_evento_origem: randomUUID(),
+      };
+      const { body: criado } = await primeiro.api.post('/alertas').set('Authorization', primeiro.token)
+        .set('X-Organizacao-Id', orgB).send({ ...manual, visto: true }).expect(201);
+      expect(criado.visto).toBe(true);
+      await ler(outraConta, '/alertas/' + criado.idAlerta).expect(200).expect(({ body }) => expect(body.visto).toBe(false));
+      await expect(db.executarJobNaPropriedade(fazendaB, () => alertas.createIfNotExists(manual)))
+        .resolves.toMatchObject({ idAlerta: criado.idAlerta });
+      expect((await pool.query('SELECT id_alerta FROM alertas WHERE id_evento_origem = $1', [manual.id_evento_origem])).rows)
+        .toEqual([{ id_alerta: criado.idAlerta }]);
+    } finally {
+      await app.close();
     }
   }, 20000);
 
